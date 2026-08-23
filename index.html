@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DASHBOARD LH TXF</title>
+  <link rel="stylesheet" href="styles.css?v=tratativas-dashboard-tempo-real-20260712">
+</head>
+<body class="offline-mode auth-checking auth-locked">
+  <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
+    <form class="auth-card" id="authForm">
+      <div class="auth-brand">
+        <p class="eyebrow">Operação LH TXF</p>
+        <h1>DASHBOARD LH TXF</h1>
+        <span>Entre com o email geral autorizado no Supabase.</span>
+      </div>
+      <label>
+        Email
+        <input id="authEmail" type="email" autocomplete="username" placeholder="email geral" required>
+      </label>
+      <label>
+        Senha
+        <input id="authPassword" type="password" autocomplete="current-password" placeholder="senha" required>
+      </label>
+      <button class="import-button auth-submit" type="submit">
+        <i data-lucide="log-in"></i>
+        <span>Entrar</span>
+      </button>
+      <p class="auth-message" id="authMessage"></p>
+    </form>
+  </section>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Navegação principal">
+      <div class="brand">
+        <button class="brand-mark shopee-xpress" type="button" data-view-jump="dashboard" aria-label="Ir para Dashboard">
+          <strong>SANLOG</strong>
+        </button>
+        <div>
+          <h1>DASHBOARD LH TXF</h1>
+          <p>Rotas e status dos pedidos</p>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-button active" data-view="dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
+        <button class="nav-button tool-toggle" type="button" id="monitorToggle" aria-expanded="false">
+          <i data-lucide="boxes"></i><span>📦 Monitoramento</span><i data-lucide="chevron-down"></i>
+        </button>
+        <div class="tools-menu" id="monitorMenu">
+          <button class="nav-button sub" data-view="received"><i data-lucide="package-open"></i><span>📥 Received</span></button>
+          <button class="nav-button sub" data-view="assigned"><i data-lucide="tags"></i><span>🏷️ Assigned</span></button>
+          <button class="nav-button sub" data-view="soc-lh"><i data-lucide="truck"></i><span>🚚 SOC LH</span></button>
+          <button class="nav-button sub" data-view="on-hold"><i data-lucide="octagon-pause"></i><span>⛔ OnHold</span></button>
+        </div>
+        <button class="nav-button" data-view="columns"><i data-lucide="columns-3"></i><span>Colunas</span><b id="columnBadge" class="hidden">0</b></button>
+        <button class="nav-button tool-toggle" type="button" id="statusToggle" aria-expanded="false">
+          <i data-lucide="list-checks"></i><span>Status</span><i data-lucide="chevron-down"></i>
+        </button>
+        <div class="tools-menu" id="statusMenu">
+          <button class="nav-button sub" data-view="lh-table"><i data-lucide="table-2"></i><span>Tabela LH</span></button>
+          <button class="nav-button sub" data-view="received"><i data-lucide="package-open"></i><span>Hub Received</span></button>
+          <button class="nav-button sub" data-view="soc-lh"><i data-lucide="truck"></i><span>SOC LH</span></button>
+        </div>
+        <button class="nav-button" data-view="mission"><i data-lucide="target"></i><span>🎯 Missão do dia</span><b id="missionBadge">0</b></button>
+        <button class="nav-button" data-view="route"><i data-lucide="route"></i><span>Calcular rota</span></button>
+        <button class="nav-button" data-view="quality"><i data-lucide="shield-alert"></i><span>🛡️ Qualidade</span><b id="qualityBadge">0</b></button>
+        <button class="nav-button" data-view="manager"><i data-lucide="briefcase-business"></i><span>Gestor</span></button>
+        <button class="nav-button" data-view="damage"><i data-lucide="triangle-alert"></i><span>Avarias</span></button>
+        <button class="nav-button" data-view="cities"><i data-lucide="map-pin"></i><span>Cidades</span></button>
+        <button class="nav-button" data-view="drivers"><i data-lucide="truck"></i><span>Drivers</span></button>
+        <button class="nav-button tool-toggle" type="button" id="toolsToggle" aria-expanded="false">
+          <i data-lucide="wrench"></i><span>🛠️ Ferramentas</span><i data-lucide="chevron-down"></i>
+        </button>
+        <div class="tools-menu" id="toolsMenu">
+          <button class="nav-button sub" data-view="history"><i data-lucide="history"></i><span>🕓 Histórico</span></button>
+          <button class="nav-button sub" data-view="search"><i data-lucide="search"></i><span>🔍 Pesquisa 360</span></button>
+        </div>
+      </nav>
+
+      <div class="sidebar-status">
+        <span class="status-dot"></span>
+        <div>
+          <strong id="lastUpdate">Aguardando importação</strong>
+          <small><span id="cepCount">0</span> CEPs mapeados</small>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">Operação LH TXF</p>
+          <h2 id="viewTitle">Dashboard</h2>
+        </div>
+        <div class="top-actions">
+          <button class="icon-button" id="loadCloudBtn" title="Carregar última LH salva neste navegador" aria-label="Carregar última LH salva neste navegador">
+            <i data-lucide="folder-open"></i>
+          </button>
+          <button class="icon-button" id="saveCloudBtn" title="Salvar LH atual neste navegador" aria-label="Salvar LH atual neste navegador">
+            <i data-lucide="save"></i>
+          </button>
+          <button class="icon-button" id="copySummaryBtn" title="Copiar resumo executivo" aria-label="Copiar resumo executivo">
+            <i data-lucide="clipboard-copy"></i>
+          </button>
+          <button class="icon-button" id="downloadPendingBtn" title="Baixar pendentes CSV" aria-label="Baixar pendentes CSV">
+            <i data-lucide="download"></i>
+          </button>
+          <button class="user-pill hidden" id="authUserBtn" type="button" title="Usuário logado">
+            <i data-lucide="user-check"></i>
+            <span id="authUserEmail">Equipe</span>
+          </button>
+          <button class="icon-button hidden" id="logoutBtn" title="Sair" aria-label="Sair">
+            <i data-lucide="log-out"></i>
+          </button>
+          <label class="import-button" id="dropZone">
+            <i data-lucide="file-up"></i>
+            <span>Importar LH do dia</span>
+            <input id="fileInput" type="file" multiple accept=".csv,.xlsx,.xls,.zip">
+          </label>
+        </div>
+      </header>
+
+      <div class="cloud-status" id="cloudStatus">Offline: aguardando LH do dia</div>
+
+      <section class="notice" id="emptyState">
+        <div>
+          <strong>Importe a LH do dia para iniciar.</strong>
+          <span>O dashboard identifica status, tracking, CEP, cidade, bairro e driver automaticamente.</span>
+        </div>
+      </section>
+
+      <section class="view active" id="dashboard">
+        <div class="kpi-grid" id="kpis"></div>
+
+        <section class="filter-bar hidden" id="filterBar">
+          <div class="filter-field">
+            <label>Status</label>
+            <select id="globalStatusFilter"></select>
+          </div>
+          <div class="filter-field">
+            <label>Cidade</label>
+            <select id="globalCityFilter"></select>
+          </div>
+          <div class="filter-field">
+            <label>Driver</label>
+            <select id="globalDriverFilter"></select>
+          </div>
+          <div class="quick-filters">
+            <button class="mini-button" data-quick-filter="all">Todos</button>
+            <button class="mini-button" data-quick-filter="pending">Pendentes</button>
+            <button class="mini-button" data-quick-filter="teixeira">Teixeira</button>
+            <button class="mini-button" data-quick-filter="interior">Interior</button>
+          </div>
+          <button class="text-button" id="exportVisibleBtn">Exportar visão</button>
+        </section>
+
+        <div class="goal-grid">
+          <article class="goal-panel">
+            <div class="ring" id="slaRing"><span id="slaPct">0%</span></div>
+            <div>
+              <span class="label">🎯 Meta SLA 99,5%</span>
+              <h3 id="slaTitle">Aguardando dados</h3>
+              <p id="slaText">Importe os arquivos para calcular o resultado.</p>
+            </div>
+            <button class="plain-action" data-filter="notDelivered">Ver pendentes</button>
+          </article>
+
+          <article class="goal-panel">
+            <div class="ring" id="dsRing"><span id="dsPct">0%</span></div>
+            <div>
+              <span class="label">📈 Meta DS 98%</span>
+              <h3 id="dsTitle">Aguardando dados</h3>
+              <p id="dsText">Importe os arquivos para calcular o resultado.</p>
+            </div>
+            <button class="plain-action" data-filter="notDelivered">Ver pendentes</button>
+          </article>
+        </div>
+
+        <div class="target-grid">
+          <section class="panel">
+            <div class="panel-head">
+              <h3>⏱️ Ritmo para bater meta</h3>
+            </div>
+            <div id="targetPace" class="metric-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h3>🤖 Alavancas de resultado</h3>
+            </div>
+            <div id="targetLevers" class="metric-list"></div>
+          </section>
+        </div>
+
+        <div class="work-grid">
+          <section class="panel large">
+            <div class="panel-head">
+              <h3>🚨 Fila prioritária</h3>
+              <button class="text-button" data-filter="notDelivered">Abrir tudo</button>
+            </div>
+            <div id="priorityList" class="stack-list"></div>
+            <div class="panel-subhead">
+              <h3>🏷️ BRs em Hub Assigned por cidade</h3>
+              <button class="text-button" data-filter="Hub_Assigned">Abrir Assigned</button>
+            </div>
+            <div id="assignedRadar" class="city-radar"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h3>📊 BRs entregues por cidade</h3>
+              <button class="text-button" data-view-jump="cities">Ver tabela</button>
+            </div>
+            <div id="cityRadar" class="city-radar"></div>
+          </section>
+        </div>
+
+        <section class="panel map-panel">
+          <div class="panel-head">
+            <h3>🗺️ Mapa operacional</h3>
+            <button class="text-button" id="copyMapBtn">Copiar mapa</button>
+          </div>
+          <div id="operationMap" class="operation-map"></div>
+        </section>
+      </section>
+
+      <section class="view" id="columns">
+        <section class="panel">
+          <div class="panel-head">
+            <h3>📋 Conferência de colunas</h3>
+            <button class="text-button" id="applyColumnsBtn">Aplicar mapeamento</button>
+          </div>
+          <div class="column-grid" id="columnMapper"></div>
+        </section>
+        <section class="panel preview-panel">
+          <div class="panel-head">
+            <h3>👀 Prévia dos dados</h3>
+            <button class="text-button" id="resetColumnsBtn">Redetectar</button>
+          </div>
+          <div id="columnQuality" class="quality-grid"></div>
+          <div class="table-wrap"><table><thead><tr><th>Tracking</th><th>Status</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Driver ID</th><th>Driver</th></tr></thead><tbody id="previewRows"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="manager">
+        <div class="manager-grid">
+          <section class="panel manager-main">
+            <div class="panel-head">
+              <h3>👤 Resumo para gestão</h3>
+              <button class="text-button" id="copyManagerBtn">Copiar WhatsApp</button>
+            </div>
+            <textarea id="managerSummary" class="manager-text" readonly></textarea>
+          </section>
+          <section class="panel">
+            <div class="panel-head">
+              <h3>📊 Comparativo</h3>
+              <button class="text-button" data-view-jump="history">Ver histórico</button>
+            </div>
+            <div id="comparisonCards" class="comparison-grid"></div>
+          </section>
+        </div>
+        <section class="panel">
+          <div class="panel-head">
+            <h3>✅ Plano de ação</h3>
+            <button class="text-button" id="copyActionPlanBtn">Copiar plano</button>
+          </div>
+          <div id="actionPlan" class="action-plan"></div>
+        </section>
+      </section>
+
+      <section class="view" id="history">
+        <section class="panel">
+          <div class="panel-head">
+            <h3>🕓 Histórico de importações</h3>
+            <div class="panel-actions">
+              <button class="text-button" id="exportHistoryBtn">Exportar</button>
+              <button class="text-button danger" id="clearHistoryBtn">Limpar</button>
+            </div>
+          </div>
+          <div class="history-insights">
+            <div class="history-block">
+              <h4>Evolução dos status críticos</h4>
+              <div id="historyEvolution" class="history-evolution"></div>
+            </div>
+            <div class="history-block">
+              <h4>Cidades que mudaram</h4>
+              <div id="historyCityChanges" class="history-city-changes"></div>
+            </div>
+          </div>
+          <div id="historyList" class="history-list"></div>
+        </section>
+      </section>
+
+      <section class="view" id="quality">
+        <section class="panel">
+          <div class="panel-head">
+            <h3>🛡️ Qualidade dos dados</h3>
+            <button class="text-button" id="exportIssuesBtn">Exportar problemas</button>
+          </div>
+          <div id="qualityOverview" class="quality-grid"></div>
+          <div id="qualityIssueList" class="issue-list"></div>
+        </section>
+      </section>
+
+      <section class="view" id="mission">
+        <section class="panel">
+          <div class="panel-head">
+            <h3>🎯 Missão do dia</h3>
+            <button class="text-button" id="copyMissionBtn">Copiar missão</button>
+          </div>
+          <div id="missionList" class="mission-list"></div>
+        </section>
+      </section>
+
+      <section class="view" id="route">
+        <div class="route-grid">
+          <section class="panel">
+            <div class="panel-head">
+              <h3>🧭 Calcular rota por cidade</h3>
+              <button class="text-button" id="copyRouteBtn">Copiar rota</button>
+            </div>
+            <div class="route-picker">
+              <div class="route-picker-head">
+                <span>Cidades</span>
+                <div class="route-picker-actions">
+                  <button class="mini-button" type="button" id="routeDefaultBtn">Rota fixa</button>
+                  <button class="mini-button" type="button" id="routeAllBtn">Todas</button>
+                  <button class="mini-button" type="button" id="routeClearBtn">Limpar</button>
+                </div>
+              </div>
+              <div id="routeCityChecklist" class="route-city-checklist"></div>
+            </div>
+            <div id="routeSummary" class="route-summary"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h3>📍 Bairros da cidade</h3>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Cidade/Bairro</th><th>Total</th><th>Delivered</th><th>Received</th><th>Assigned</th><th>Delivering</th><th>SOC LH</th><th>OnHold</th><th>Pendentes</th><th></th></tr>
+                </thead>
+                <tbody id="routeBairroTable"></tbody>
+              </table>
+            </div>
+            <div class="route-selected-cities" id="routeSelectedCities"></div>
+          </section>
+        </div>
+
+        <section class="panel preview-panel">
+          <div class="panel-head">
+            <h3>🏙️ Todas as cidades do dia</h3>
+            <button class="text-button" data-view-jump="cities">Ver tabela completa</button>
+          </div>
+          <div class="table-wrap tall">
+            <table>
+              <thead>
+                <tr><th>Cidade</th><th>Total</th><th>Delivered</th><th>Received</th><th>Assigned</th><th>Delivering</th><th>SOC LH</th><th>OnHold</th><th>Pendentes</th><th></th></tr>
+              </thead>
+              <tbody id="routeCityTable"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="lh-table">
+        <section class="filter-bar lh-filter-bar">
+          <div class="filter-field lh-city-filter-field">
+            <label>Cidade</label>
+            <div id="lhCityFilter" class="city-multi-select"></div>
+          </div>
+          <div class="filter-field lh-bairro-filter-field hidden" id="lhBairroFilterField">
+            <label>Bairro</label>
+            <div id="lhBairroFilter" class="city-multi-select"></div>
+          </div>
+          <div class="filter-field">
+            <label>Status</label>
+            <select id="lhStatusFilter">
+              <option value="all">Todos</option>
+              <option value="received">Hub Received</option>
+              <option value="soc-lh">SOC LH</option>
+            </select>
+          </div>
+        </section>
+        <div class="route-summary lh-summary" id="lhSummary"></div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h3 id="lhCardsTitle">Tabela LH por cidade</h3>
+              <small>Visão consolidada de Hub Received e SOC LH para acompanhamento da LH do dia.</small>
+            </div>
+          </div>
+          <div id="lhCityCards" class="lh-city-cards"></div>
+        </section>
+
+        <section class="panel preview-panel">
+          <div class="panel-head">
+            <h3>Consolidado LH</h3>
+          </div>
+          <div class="table-wrap tall lh-table-wrap">
+            <table class="lh-city-table">
+              <thead>
+                <tr>
+                  <th>Cidade</th>
+                  <th class="lh-number-head lh-received-col">Hub Received</th>
+                  <th class="lh-number-head lh-soc-col">SOC LH</th>
+                  <th class="lh-number-head">Total LH</th>
+                  <th class="lh-action-head"></th>
+                </tr>
+              </thead>
+              <tbody id="lhCityTable"></tbody>
+              <tfoot id="lhCityFooter"></tfoot>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="received">
+        <section class="panel">
+          <div class="panel-head"><h3>📥 BRs em Received por cidade/bairro</h3></div>
+          <div class="received-controls">
+            <label>
+              <span>Cidade</span>
+              <div id="receivedCityFilter" class="city-multi-select"></div>
+            </label>
+            <label>
+              <span>Bairro</span>
+              <select id="receivedBairroFilter"></select>
+            </label>
+            <label>
+              <span>Quantidade</span>
+              <select id="receivedSort">
+                <option value="desc">Maior para menor</option>
+                <option value="asc">Menor para maior</option>
+              </select>
+            </label>
+            <label class="received-search-field">
+              <span>Buscar BR</span>
+              <input id="receivedSearch" type="search" placeholder="Digite a BR ou tracking">
+            </label>
+          </div>
+          <div class="result-list received-results" id="receivedSearchResults"></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Cidade</th><th>Bairro</th><th>Tratativa</th><th>Qtd</th><th></th></tr></thead><tbody id="receivedTable"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="assigned">
+        <section class="panel">
+          <div class="panel-head"><h3>🏷️ BRs em Assigned por cidade/bairro</h3></div>
+          <div class="assigned-controls">
+            <label>
+              <span>Cidade</span>
+              <select id="assignedCityFilter"></select>
+            </label>
+            <label>
+              <span>Bairro</span>
+              <select id="assignedBairroFilter"></select>
+            </label>
+            <label>
+              <span>Quantidade</span>
+              <select id="assignedSort">
+                <option value="desc">Maior para menor</option>
+                <option value="asc">Menor para maior</option>
+              </select>
+            </label>
+            <label class="assigned-search-field">
+              <span>Buscar BR</span>
+              <input id="assignedSearch" type="search" placeholder="Digite a BR ou tracking">
+            </label>
+          </div>
+          <div class="result-list assigned-results" id="assignedSearchResults"></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Cidade</th><th>Bairro</th><th>Qtd</th><th></th></tr></thead><tbody id="assignedTable"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="soc-lh">
+        <section class="panel">
+          <div class="panel-head"><h3>🚚 BRs em SOC LH por cidade/bairro</h3></div>
+          <div class="received-controls soclh-controls">
+            <label>
+              <span>Cidade</span>
+              <div id="socLhCityFilter" class="city-multi-select"></div>
+            </label>
+            <label>
+              <span>Bairro</span>
+              <select id="socLhBairroFilter"></select>
+            </label>
+            <label>
+              <span>Quantidade</span>
+              <select id="socLhSort">
+                <option value="desc">Maior para menor</option>
+                <option value="asc">Menor para maior</option>
+              </select>
+            </label>
+            <label class="received-search-field">
+              <span>Buscar BR</span>
+              <input id="socLhSearch" type="search" placeholder="Digite a BR ou tracking">
+            </label>
+          </div>
+          <div class="result-list received-results soclh-results" id="socLhSearchResults"></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Cidade</th><th>Bairro</th><th>Tratativa</th><th>Qtd</th><th></th></tr></thead><tbody id="socLhTable"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="on-hold">
+        <section class="panel">
+          <div class="panel-head"><h3>⛔ BRs em OnHold por entregador/cidade/bairro</h3></div>
+          <div class="received-controls onhold-controls">
+            <label>
+              <span>Cidade</span>
+              <select id="onHoldCityFilter"></select>
+            </label>
+            <label>
+              <span>Bairro</span>
+              <select id="onHoldBairroFilter"></select>
+            </label>
+            <label>
+              <span>Entregador</span>
+              <select id="onHoldDriverFilter"></select>
+            </label>
+            <label>
+              <span>Quantidade</span>
+              <select id="onHoldSort">
+                <option value="desc">Maior para menor</option>
+                <option value="asc">Menor para maior</option>
+              </select>
+            </label>
+            <label class="received-search-field">
+              <span>Buscar BR</span>
+              <input id="onHoldSearch" type="search" placeholder="Digite a BR ou tracking">
+            </label>
+          </div>
+          <div class="result-list received-results onhold-results" id="onHoldSearchResults"></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Entregador</th><th>Cidade</th><th>Bairro</th><th>Tratativa</th><th>Qtd</th><th></th></tr></thead><tbody id="onHoldTable"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="damage">
+        <div class="damage-grid">
+          <section class="panel">
+            <div class="panel-head">
+              <h3>⚠️ Adicionar avaria</h3>
+              <span class="muted">Entra automaticamente como Received</span>
+            </div>
+            <form class="damage-form" id="damageForm">
+              <label>
+                <span>BR do pacote</span>
+                <input id="damageTracking" type="text" placeholder="Ex.: BR123456789" autocomplete="off">
+              </label>
+              <label>
+                <span>BRs em massa</span>
+                <textarea id="damageBulkTrackings" rows="5" placeholder="Cole várias BRs aqui, uma por linha"></textarea>
+              </label>
+              <div class="damage-preview">
+                <span>CEP da BR</span>
+                <strong id="damageCepPreview">Digite a BR</strong>
+                <span>Cidade</span>
+                <strong id="damageCityPreview">Digite a BR</strong>
+                <span>Bairro</span>
+                <strong id="damageBairroPreview">Digite a BR</strong>
+              </div>
+              <label class="damage-wide">
+                <span>Tratativa inicial</span>
+                <textarea id="damageTreatment" rows="3" placeholder="Ex.: Avaria registrada e aguardando tratativa"></textarea>
+              </label>
+              <button class="import-button damage-submit" type="submit">Adicionar avaria</button>
+            </form>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h3>📋 Avarias cadastradas</h3>
+              <button class="text-button" data-filter="Hub_Received">Abrir Received</button>
+            </div>
+            <div class="damage-stats" id="damageStats"></div>
+            <div class="table-wrap"><table><thead><tr><th>BR</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Status</th><th>Tratativa</th><th></th></tr></thead><tbody id="damageTable"></tbody></table></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="cities">
+        <div class="grid-2">
+          <section class="panel">
+            <div class="panel-head">
+              <h3>➕ Adicionar CEP manual</h3>
+              <small>Use quando a BR estiver sem cidade/bairro.</small>
+            </div>
+            <form class="damage-form" id="manualCepForm">
+              <label>
+                <span>CEP</span>
+                <input id="manualCepInput" type="text" inputmode="numeric" maxlength="9" placeholder="Ex.: 45920000" required>
+              </label>
+              <label>
+                <span>Cidade</span>
+                <input id="manualCepCity" type="text" placeholder="Ex.: Nova Viçosa" required>
+              </label>
+              <label>
+                <span>Bairro</span>
+                <input id="manualCepBairro" type="text" placeholder="Ex.: Centro" required>
+              </label>
+              <button class="import-button" type="submit">Salvar CEP</button>
+              <p class="muted" id="manualCepMessage">Os CEPs adicionados aqui ficam salvos neste navegador junto com o dashboard.</p>
+            </form>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <h3>🗂️ CEPs adicionados manualmente</h3>
+              <small id="manualCepCount">0 cadastrados</small>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>CEP</th><th>Cidade</th><th>Bairro</th><th></th></tr></thead><tbody id="manualCepTable"></tbody></table></div>
+          </section>
+        </div>
+
+        <section class="panel">
+          <div class="panel-head"><h3>📍 Status por cidade/bairro</h3></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Status</th><th>Cidade</th><th>Bairro</th><th>Qtd</th><th></th></tr></thead><tbody id="cityTable"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="drivers">
+        <section class="panel">
+          <div class="panel-head"><h3>🚚 Drivers por status</h3></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Driver</th><th>Delivered</th><th>Delivering</th><th>SOC LH</th><th>Received</th><th>Assigned</th><th>OnHold</th><th>Total</th><th></th></tr></thead><tbody id="driverTable"></tbody></table></div>
+        </section>
+      </section>
+
+      <section class="view" id="search">
+        <section class="panel">
+          <div class="panel-head"><h3>🔍 Pesquisa 360</h3></div>
+          <div class="search-row">
+            <i data-lucide="search"></i>
+            <input id="searchInput" type="search" placeholder="Tracking, CEP, status, cidade, bairro ou driver">
+          </div>
+          <div id="searchResults" class="result-list"></div>
+        </section>
+      </section>
+
+    </main>
+  </div>
+
+  <dialog id="detailModal" class="modal">
+    <form method="dialog" class="modal-box">
+      <div class="modal-head">
+        <div>
+          <h3 id="modalTitle">Detalhes</h3>
+          <p id="modalSubtitle"></p>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="icon-button" id="copyRowsBtn" title="Copiar lista" aria-label="Copiar lista"><i data-lucide="copy"></i></button>
+          <button class="icon-button" value="cancel" title="Fechar" aria-label="Fechar"><i data-lucide="x"></i></button>
+        </div>
+      </div>
+      <div class="modal-filter-panel">
+        <label>
+          <span>Status</span>
+          <select id="modalStatusFilter">
+            <option value="">Todos</option>
+          </select>
+        </label>
+        <label>
+          <span>Cidade</span>
+          <select id="modalCityFilter">
+            <option value="">Todas</option>
+          </select>
+        </label>
+        <label>
+          <span>Bairro</span>
+          <select id="modalBairroFilter">
+            <option value="">Todos</option>
+          </select>
+        </label>
+        <label>
+          <span>Driver</span>
+          <select id="modalDriverFilter">
+            <option value="">Todos</option>
+          </select>
+        </label>
+        <label>
+          <span>Ordenar</span>
+          <select id="modalSortFilter">
+            <option value="default">Padrão</option>
+            <option value="city">Cidade</option>
+            <option value="bairro">Bairro</option>
+            <option value="status">Status</option>
+            <option value="driver">Driver</option>
+            <option value="tracking">Tracking</option>
+          </select>
+        </label>
+        <label class="modal-search-field">
+          <span>Buscar BR</span>
+          <input id="modalSearch" type="search" placeholder="Digite BR, tracking, CEP ou tratativa">
+        </label>
+        <button class="mini-button modal-clear-filters" id="modalClearFiltersBtn" type="button">Limpar filtros</button>
+      </div>
+      <div class="table-wrap modal-table"><table><thead><tr id="modalHeader"><th>Tracking</th><th>Status</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Driver ID</th><th>Driver</th></tr></thead><tbody id="modalRows"></tbody></table></div>
+    </form>
+  </dialog>
+
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="vendor/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.112.3/dist/umd/supabase.min.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cep-map.js?v=cep-atualizado-2-0-20260702"></script>
+  <script src="driver-db.js"></script>
+  <script src="app.js?v=tratativas-dashboard-tempo-real-20260709"></script>
+</body>
+</html>
