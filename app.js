@@ -688,11 +688,19 @@
     });
   }
 
+  function importEpochFromId(importId) {
+    const firstChunk = clean(importId).split('-')[0];
+    const epoch = Number(firstChunk);
+    return Number.isFinite(epoch) && epoch > 0 ? epoch : Date.now();
+  }
+
   function buildLocalPayload() {
     captureTreatmentRegistryFromRows();
     return {
-      version: 3,
-      mode: 'offline-lh',
+      version: 4,
+      mode: CLOUD_STATE_ENABLED ? 'cloud-lh' : 'offline-lh',
+      importId: state.importId || '',
+      importEpoch: importEpochFromId(state.importId),
       savedAt: new Date().toISOString(),
       files: state.importFiles.slice(),
       rows: normalizedCloudRows(),
@@ -1220,11 +1228,10 @@
     if (!currentSession?.access_token || !supabaseClient || !CLOUD_STATE_ENABLED) {
       throw new Error('Sessão Supabase indisponível para salvamento em nuvem.');
     }
-    const { data, error } = await supabaseClient
-      .from(CLOUD_TABLE)
-      .upsert({ id: CLOUD_ID, payload }, { onConflict: 'id' })
-      .select('updated_at')
-      .single();
+    const { data, error } = await supabaseClient.rpc('save_dashboard_state', {
+      p_id: CLOUD_ID,
+      p_payload: payload
+    });
     if (error) throw error;
     return data;
   }
@@ -1291,8 +1298,8 @@
       payload?.treatmentRegistry || {},
       state.treatmentRegistry || {}
     );
-    state.importFiles = Array.isArray(payload?.files) ? payload.files : ['LH salva localmente'];
-    state.importId = `local-${payload?.savedAt || Date.now()}`;
+    state.importFiles = Array.isArray(payload?.files) ? payload.files : ['LH salva'];
+    state.importId = payload?.importId || `cloud-${Date.now()}`;
     state.routeCities = [];
     state.routeCity = '';
     state.routeSelectionTouched = false;

@@ -17,17 +17,62 @@ Esta pasta esta pronta para subir em um repositorio GitHub Pages.
 
 O arquivo principal e `index.html`.
 
-## Observacao sobre Supabase
+## Supabase
 
-O login ja esta preparado para Supabase Auth no arquivo `supabase-config.js`.
+Este pacote deve usar um projeto Supabase separado do PNR.
 
-Antes de publicar, troque `coloque-o-email-geral-aqui@empresa.com` pelo email geral que sera usado pela equipe.
+Projeto esperado: `Dashboard LH TXF`.
 
-Depois, no Supabase:
+### 1. Configurar o banco
 
-1. Abra `Authentication > Users`.
-2. Crie um usuario com esse mesmo email geral.
-3. Defina uma senha para esse usuario.
-4. A equipe usara esse email e senha para entrar no dashboard.
+No Supabase do projeto `Dashboard LH TXF`, abra `SQL Editor` e rode:
 
-Por enquanto, o Supabase esta sendo usado apenas para login. Os dados da LH continuam salvos no navegador de quem importou. Para salvar a LH online e compartilhar os mesmos dados entre usuarios, sera necessario criar as tabelas e politicas RLS no Supabase.
+`supabase-dashboard-lh-schema.sql`
+
+Esse script cria:
+
+- `dashboard_allowed_users`
+- `dashboard_state`
+- RLS
+- funcao `save_dashboard_state` para salvamento com merge seguro
+
+### 2. Validar seguranca
+
+Depois rode no `SQL Editor`:
+
+`supabase-dashboard-lh-qa.sql`
+
+O resultado esperado:
+
+- `allowed_select` retorna `visible_rows = 1`
+- `allowed_rpc` retorna `ok = true`
+- `denied_select` retorna `visible_rows = 0`
+
+### 3. Criar o usuario geral
+
+No Supabase, abra `Authentication > Users` e crie o usuario:
+
+`torrede.controle_txf@sanlog.com`
+
+Defina uma senha forte. A equipe usara esse email/senha para entrar.
+
+### 4. Configurar a URL e chave publica
+
+No arquivo `supabase-config.js`, preencha:
+
+- `url`: Project URL do Supabase `Dashboard LH TXF`
+- `key`: chave publica publishable do mesmo projeto
+
+Nao use URL/chave do projeto PNR.
+
+### Salvamento em nuvem
+
+Com `enableCloudState: true`, o dashboard salva no Supabase:
+
+- LH importada
+- tratativas
+- avarias
+- CEPs manuais
+- historico
+
+Se a nuvem falhar, o dashboard tenta preservar um backup local no navegador e mostra erro na barra de status.
