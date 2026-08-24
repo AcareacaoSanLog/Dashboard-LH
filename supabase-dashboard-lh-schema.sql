@@ -18,6 +18,7 @@ returns text
 language sql
 stable
 security invoker
+set search_path = public
 as $$
   select lower(coalesce(auth.jwt() ->> 'email', ''));
 $$;
@@ -27,6 +28,7 @@ returns boolean
 language sql
 stable
 security invoker
+set search_path = public
 as $$
   select exists (
     select 1
@@ -41,6 +43,7 @@ returns timestamptz
 language plpgsql
 stable
 security invoker
+set search_path = public
 as $$
 begin
   if item is null or nullif(item ->> field_name, '') is null then
@@ -57,6 +60,7 @@ returns numeric
 language plpgsql
 stable
 security invoker
+set search_path = public
 as $$
 begin
   return coalesce(nullif(payload ->> 'importEpoch', '')::numeric, 0);
@@ -74,6 +78,7 @@ returns jsonb
 language plpgsql
 stable
 security invoker
+set search_path = public
 as $$
 declare
   result jsonb := coalesce(existing_registry, '{}'::jsonb);
@@ -106,6 +111,7 @@ create or replace function public.set_dashboard_state_updated_at()
 returns trigger
 language plpgsql
 security invoker
+set search_path = public
 as $$
 begin
   new.updated_at = now();
@@ -118,6 +124,9 @@ drop trigger if exists trg_dashboard_state_updated_at on public.dashboard_state;
 create trigger trg_dashboard_state_updated_at
 before insert or update on public.dashboard_state
 for each row execute function public.set_dashboard_state_updated_at();
+
+create index if not exists dashboard_state_updated_by_idx
+on public.dashboard_state (updated_by);
 
 create or replace function public.save_dashboard_state(p_id text, p_payload jsonb)
 returns jsonb
@@ -132,11 +141,11 @@ declare
   incoming_epoch numeric;
 begin
   if p_id <> 'torre-controle-txf-latest' then
-    raise exception 'dashboard_state id inválido' using errcode = '22023';
+    raise exception 'dashboard_state id invalido' using errcode = '22023';
   end if;
 
   if not public.dashboard_is_allowed() then
-    raise exception 'usuário sem permissão para salvar o Dashboard LH' using errcode = '42501';
+    raise exception 'usuario sem permissao para salvar o Dashboard LH' using errcode = '42501';
   end if;
 
   select payload
@@ -272,6 +281,22 @@ grant execute on function public.dashboard_payload_import_epoch(jsonb) to authen
 grant execute on function public.dashboard_merge_registry_by_timestamp(jsonb, jsonb, text) to authenticated;
 grant execute on function public.set_dashboard_state_updated_at() to authenticated;
 grant execute on function public.save_dashboard_state(text, jsonb) to authenticated;
+
+do $$
+begin
+  if exists (
+    select 1
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.proname = 'rls_auto_enable'
+  ) then
+    revoke all on function public.rls_auto_enable() from public;
+    revoke all on function public.rls_auto_enable() from anon;
+    revoke all on function public.rls_auto_enable() from authenticated;
+  end if;
+end;
+$$;
 
 insert into public.dashboard_allowed_users (email, active)
 values ('torrede.controle_txf@sanlog.com', true)

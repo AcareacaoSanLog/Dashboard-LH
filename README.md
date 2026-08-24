@@ -6,6 +6,8 @@ Esta pasta esta pronta para subir em um repositorio GitHub Pages.
 
 1. Crie um repositorio no GitHub, por exemplo `dashboard-lh-txf`.
 2. Envie todos os arquivos desta pasta para a raiz do repositorio.
+   - Nao suba a pasta compactada dentro do repositorio.
+   - A raiz precisa conter `index.html`, `app.js`, `styles.css`, `supabase-config.js` e a pasta `vendor`.
 3. No GitHub, abra `Settings > Pages`.
 4. Em `Build and deployment`, selecione:
    - Source: `Deploy from a branch`
@@ -17,6 +19,8 @@ Esta pasta esta pronta para subir em um repositorio GitHub Pages.
 
 O arquivo principal e `index.html`.
 
+O Supabase e carregado localmente por `vendor/supabase.min.js`, para evitar falha de login por bloqueio de CDN externo no GitHub Pages.
+
 ## Supabase
 
 Este pacote deve usar um projeto Supabase separado do PNR.
@@ -25,7 +29,7 @@ Projeto esperado: `Dashboard LH TXF`.
 
 ### 1. Configurar o banco
 
-No Supabase do projeto `Dashboard LH TXF`, abra `SQL Editor` e rode:
+Ja aplicado no projeto `Dashboard LH TXF`. Se precisar recriar, abra `SQL Editor` e rode:
 
 `supabase-dashboard-lh-schema.sql`
 
@@ -58,10 +62,10 @@ Defina uma senha forte. A equipe usara esse email/senha para entrar.
 
 ### 4. Configurar a URL e chave publica
 
-No arquivo `supabase-config.js`, preencha:
+Ja configurado no arquivo `supabase-config.js` para o projeto `Dashboard LH TXF`:
 
-- `url`: Project URL do Supabase `Dashboard LH TXF`
-- `key`: chave publica publishable do mesmo projeto
+- `url`: `https://baeollbdtvuinnloqnkk.supabase.co`
+- `key`: chave publica publishable do projeto `Dashboard LH TXF`
 
 Nao use URL/chave do projeto PNR.
 
