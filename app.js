@@ -42,6 +42,7 @@
   let iconRefreshFrame = null;
   let textRepairPerformed = false;
   let managerRefreshTimer = null;
+  let authEventsBound = false;
   const ACTIVE_VIEW_KEY = 'txf-plus-active-view-v2';
   const LOCAL_STATE_KEY = 'txf-lh-offline-state-v1';
   const LOCAL_DB_NAME = 'txf-lh-offline-db-v1';
@@ -947,11 +948,33 @@
   async function verifyAllowedUser(session) {
     const email = session?.user?.email?.toLowerCase();
     if (!email || !supabaseClient) return false;
-    if (!AUTH_ALLOWED_EMAILS.length) {
-      setAuthMessage('Configure o email geral em supabase-config.js.', 'error');
-      return false;
+    try {
+      const { data, error } = await supabaseClient
+        .from('dashboard_allowed_users')
+        .select('email, active')
+        .eq('email', email)
+        .eq('active', true)
+        .maybeSingle();
+      if (!error && data?.active === true) return true;
+      if (error) console.warn('verifyAllowedUser cloud', error);
+    } catch (error) {
+      console.warn('verifyAllowedUser cloud', error);
     }
     return AUTH_ALLOWED_EMAILS.includes(email);
+  }
+
+  function getAuthErrorMessage(error) {
+    const message = String(error?.message || '').toLowerCase();
+    if (message.includes('invalid login credentials')) {
+      return 'Email ou senha nao conferem no Supabase. Redefina a senha do usuario no Auth.';
+    }
+    if (message.includes('email not confirmed')) {
+      return 'Email ainda nao confirmado no Supabase Auth.';
+    }
+    if (message.includes('rate limit')) {
+      return 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.';
+    }
+    return 'Login recusado pelo Supabase. Confira email, senha e usuario ativo.';
   }
 
   async function applySession(session) {
@@ -991,7 +1014,7 @@
     setAuthMessage('Entrando...', '');
     const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
     if (error) {
-      setAuthMessage('Login inválido ou usuário sem acesso.', 'error');
+      setAuthMessage(getAuthErrorMessage(error), 'error');
       console.warn('handleAuthSubmit', error);
       return;
     }
@@ -4731,6 +4754,8 @@
   }
 
   function bindAuthEvents() {
+    if (authEventsBound) return;
+    authEventsBound = true;
     els.authForm?.addEventListener('submit', handleAuthSubmit);
     els.logoutBtn?.addEventListener('click', handleLogout);
   }
@@ -5188,6 +5213,7 @@
 
 
   async function initAuth() {
+    bindAuthEvents();
     repairVisibleText();
     refreshIcons();
     document.body.classList.toggle('cloud-mode', CLOUD_STATE_ENABLED);
