@@ -30,10 +30,23 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     index();
   }
   function snapshot(){return {labels:[...labels],events:[...scans.values()]};}
+  function referenceId(value){
+    const id=String(value ?? '').trim();
+    return /^(?:[-–—]+|n\/?a|null|sem (?:at|rt)|não informado|não informada)$/i.test(id)?'':id;
+  }
+  function scanReference(event){
+    for(const type of ['AT','RT']){
+      const id=referenceId(event[type.toLowerCase()]);
+      if(!id) continue;
+      return {type,id,text:type+': '+id};
+    }
+    return null;
+  }
   function annotate(br){
     const lines=labels.has(br)?['AVULSO']:[];
     for(const e of operational.get(br)||[]) lines.push([
       (e.op?'Bipado por '+e.op:'Bipagem sem operador informado')+' às '+e.time,
+      scanReference(e)?.text,
       e.result && 'Resultado: '+e.result,e.msg && 'Retorno da SPX: '+e.msg
     ].filter(Boolean).join('\n'));
     return lines.join('\n\n');
@@ -41,7 +54,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
   function copyTreatment(br,action,manual){
     const parts=labels.has(br)?['AVULSO']:[];
     for(const e of operational.get(br)||[]){
-      parts.push([e.time,e.op || 'Operador não informado',e.result,e.msg && 'SPX: '+e.msg].filter(Boolean).join(' · '));
+      parts.push([e.time,e.op || 'Operador não informado',scanReference(e)?.text,e.result,e.msg && 'SPX: '+e.msg].filter(Boolean).join(' · '));
     }
     if(action && action!==manual) parts.push(action);
     if(manual) parts.push(parts.length?'Manual: '+manual:manual);
@@ -51,7 +64,9 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     const content=labels.has(br)?['<strong class="lh-tag">AVULSO</strong>']:[];
     for(const e of operational.get(br)||[]){
       const operator=e.op?'Bipado por <strong>'+h(e.op)+'</strong>':'Operador não informado';
+      const ref=scanReference(e);
       content.push('<div class="lh-reading"><div class="lh-person"><span>'+operator+'</span><time>'+h(e.time)+'</time></div>'+
+        (ref?'<div class="lh-field"><span>'+ref.type+'</span><b>'+h(ref.id)+'</b></div>':'')+
         (e.result?'<div class="lh-field"><span>Resultado</span><b>'+h(e.result)+'</b></div>':'')+
         (e.msg?'<div class="lh-field"><span>Retorno SPX</span><div>'+h(e.msg)+'</div></div>':'')+'</div>');
     }
@@ -221,14 +236,20 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     const op=e=>e.op || 'Não informado',result=e=>e.result || 'Sem resultado';
     const data=av?[...labels].map(br=>({br})):[...grouped.values()].flat();
     const tools=av?'<textarea id="avInput" rows="2" aria-label="BRs" placeholder="BR individual ou lista de BRs"></textarea>'+button('add','Cadastrar','plus','import-button'):
-      '<label>Dia operacional<input type="date" id="scanDay" value="'+day+'"></label><input type="file" hidden multiple id="scanFiles" accept=".xls,.xlsx,.csv,.zip,.json">'+button('import','Importar bipagens','file-up','import-button');
+      '<label>Dia operacional<input type="date" id="scanDay" value="'+day+'"></label><input type="file" hidden multiple id="scanFiles" accept=".xls,.xlsx,.csv,.zip,.json">'+
+      '<div class="cf-files">'+button('import','Importar bipagens','file-up','import-button')+
+      button('export',exportWorker?'Gerando Excel…':'Exportar bipagens filtradas','file-down')+'</div>';
     const pendingName=av?'ap':'bp';
     const filterBar='<label>Buscar BR<input type="search" data-q="'+search+'" placeholder="BR…" value="'+h(filters[search]||'')+'"></label>'+
-      (av?'':options('op','Operador',data.map(op))+options('status','Status LH',data.map(e=>status(e.br)))+options('result','Resultado',data.map(result)))+
+      (av?'':options('at','AT',data.map(e=>referenceId(e.at)||'Sem AT'))+
+        options('rt','RT',data.map(e=>referenceId(e.rt)||'Sem RT'))+
+        options('op','Operador',data.map(op))+options('status','Status LH',data.map(e=>status(e.br)))+options('result','Resultado',data.map(result)))+
       options(pendingName,'Situação',av?['Aguardando LH','Na LH']:['Aguardando LH','Na LH','Com erro','Múltiplas','Sem confirmação'])+button('reset','Limpar','filter-x');
     const query=(filters[search]||'').trim().toUpperCase();
     const list=data.filter(e=>{
       if(!e.br.includes(query)) return false;
+      if(!av && filters.at && filters.at!==(referenceId(e.at)||'Sem AT')) return false;
+      if(!av && filters.rt && filters.rt!==(referenceId(e.rt)||'Sem RT')) return false;
       if(!av && (filters.op && filters.op!==op(e) || filters.status && filters.status!==status(e.br) || filters.result && filters.result!==result(e))) return false;
       return !filters[pendingName] || situations(e).includes(filters[pendingName]);
     });
@@ -253,8 +274,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
       '<div class="cf-stats">'+stats.map(([k,v])=>'<article class="kpi"><span>'+k+'</span><strong>'+number(v)+'</strong></article>').join('')+'</div>'+
       (av?'':'<div class="cf-groups">'+summary('Leituras por operador',list.map(op))+summary('Leituras por status',list.map(e=>status(e.br)))+'</div>')+
       '<div class="cf-tools cf-filters">'+filterBar+'</div>'+
-      (av?'':'<div class="cf-export"><span role="status"><strong>'+number(list.length)+'</strong> de '+number(data.length)+' leituras do dia</span>'+
-        button('export',exportWorker?'Gerando Excel…':'Exportar bipagens filtradas','file-down','mini-button')+'</div>')+
+      (av?'':'<div class="cf-export"><span role="status"><strong>'+number(list.length)+'</strong> de '+number(data.length)+' leituras do dia</span></div>')+
       '<div class="table-wrap"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'<th></th></tr></thead><tbody>'+table+'</tbody></table></div>'+
       '<div class="cf-tools">'+number(list.length)+' registros · '+(page+1)+' / '+pages+button('prev','Anterior','chevron-left')+button('next','Próxima','chevron-right')+'</div>';
     if(av) $('avInput').value=old;
