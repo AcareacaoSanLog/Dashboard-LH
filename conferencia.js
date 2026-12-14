@@ -177,7 +177,8 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     for(const name of items) counts.set(name,(counts.get(name)||0)+1);
     return '<section><strong>'+title+'</strong><div>'+[...counts].sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<span>'+h(k)+' <b>'+number(n)+'</b></span>').join('')+'</div></section>';
   }
-  let shown=[], exportWorker=null;
+  let shown=[], exportWorker=null, card='all';
+  const exportLabel=()=>card==='all'?'Exportar bipagens filtradas':'Exportar BRs únicas';
   const situations=e=>[
     packs.has(e.br)?'Na LH':waiting,
     failed(e)&&'Com erro',
@@ -185,21 +186,21 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     (!e.result || /sem confirma/i.test(e.result))&&'Sem confirmação'
   ].filter(Boolean);
 
-  function exportScans(list,status){
+  function exportScans(list,status,byBR){
     if(exportWorker || !list.length || busy || !ready) return;
-    const filename='Bipagens-LH-'+day+'.xlsx';
+    const filename=(byBR?'BRs-LH-'+card+'-':'Bipagens-LH-')+day+'.xlsx';
     const finish=error=>{
       exportWorker?.terminate();
       exportWorker=null;
       const btn=$('bipagem').querySelector('[data-cmd="export"]');
       if(btn){
         btn.disabled=busy || !ready || btn.dataset.empty==='true';
-        btn.lastChild.textContent='Exportar bipagens filtradas';
+        btn.lastChild.textContent=exportLabel();
       }
       if(error) alert('Não foi possível gerar a planilha. '+error);
     };
     try{
-      exportWorker=new Worker('bipagem-worker.js?v=lh1214d');
+      exportWorker=new Worker('bipagem-worker.js?v=lh1214g');
       const btn=$('bipagem').querySelector('[data-cmd="export"]');
       btn.disabled=true;
       btn.lastChild.textContent='Gerando Excel…';
@@ -214,7 +215,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
           setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         }finally{finish();}
       };
-      exportWorker.postMessage({exportRows:list.map(e=>[
+      exportWorker.postMessage({byBR,exportRows:list.map(e=>[
         e.br,e.day,e.time,e.op,status(e.br),situations(e).join(' | '),e.result,e.msg,
         e.at,e.rt,e.device,e.origin,e.check,e.id
       ])});
@@ -226,6 +227,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     if(!['avulsos','bipagem'].includes(view) || !key) return;
     if(view!==lastView){lastView=view;page=0;report='';}
     const av=view==='avulsos',root=$(view),search=av?'aq':'bq';
+    const byBR=!av && card!=='all';
     const old=$('avInput')?.value || '';
     const statusCache=new Map();
     const status=br=>{
@@ -238,7 +240,8 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     const tools=av?'<textarea id="avInput" rows="2" aria-label="BRs" placeholder="BR individual ou lista de BRs"></textarea>'+button('add','Cadastrar','plus','import-button'):
       '<label>Dia operacional<input type="date" id="scanDay" value="'+day+'"></label><input type="file" hidden multiple id="scanFiles" accept=".xls,.xlsx,.csv,.zip,.json">'+
       '<div class="cf-files">'+button('import','Importar bipagens','file-up','import-button')+
-      button('export',exportWorker?'Gerando Excel…':'Exportar bipagens filtradas','file-down')+'</div>';
+      button('export',exportWorker?'Gerando Excel…':exportLabel(),'file-down')+
+      button('copy-brs','Copiar BRs','copy')+'</div>';
     const pendingName=av?'ap':'bp';
     const filterBar='<label>Buscar BR<input type="search" data-q="'+search+'" placeholder="BR…" value="'+h(filters[search]||'')+'"></label>'+
       (av?'':options('at','AT',data.map(e=>referenceId(e.at)||'Sem AT'))+
@@ -246,21 +249,38 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
         options('op','Operador',data.map(op))+options('status','Status LH',data.map(e=>status(e.br)))+options('result','Resultado',data.map(result)))+
       options(pendingName,'Situação',av?['Aguardando LH','Na LH']:['Aguardando LH','Na LH','Com erro','Múltiplas','Sem confirmação'])+button('reset','Limpar','filter-x');
     const query=(filters[search]||'').trim().toUpperCase();
-    const list=data.filter(e=>{
+    const filtered=data.filter(e=>{
       if(!e.br.includes(query)) return false;
       if(!av && filters.at && filters.at!==(referenceId(e.at)||'Sem AT')) return false;
       if(!av && filters.rt && filters.rt!==(referenceId(e.rt)||'Sem RT')) return false;
       if(!av && (filters.op && filters.op!==op(e) || filters.status && filters.status!==status(e.br) || filters.result && filters.result!==result(e))) return false;
       return !filters[pendingName] || situations(e).includes(filters[pendingName]);
     });
-    const unique=new Set(list.map(e=>e.br)),found=[...unique].filter(br=>packs.has(br)).length;
+    const unique=new Set(filtered.map(e=>e.br)),found=[...unique].filter(br=>packs.has(br)).length;
+    const errors=new Set(filtered.filter(failed).map(e=>e.br));
+    const multiple=br=>grouped.get(br)?.length>1;
     const stats=av?[['Cadastradas',labels.size],['Na LH',found],['Fora da LH',unique.size-found]]:
-      [['Leituras',list.length],['BRs únicas',unique.size],['Na LH',found],['Aguardando LH',unique.size-found],['BRs com múltiplas',[...unique].filter(br=>grouped.get(br).length>1).length],['BRs com erro',new Set(list.filter(failed).map(e=>e.br)).size]];
-    const pages=Math.max(1,Math.ceil(list.length/50));
+      [['Leituras',filtered.length,'all'],['BRs únicas',unique.size,'unicas'],['Na LH',found,'na-lh',br=>packs.has(br)],
+       ['Aguardando LH',unique.size-found,'aguardando',br=>!packs.has(br)],['BRs com múltiplas',[...unique].filter(multiple).length,'multiplas',multiple],
+       ['BRs com erro',errors.size,'erro',br=>errors.has(br)]];
+    const selected=stats.find(s=>s[2]===card);
+    const list=selected?.[3]?filtered.filter(e=>selected[3](e.br)):filtered;
+    const groups=new Map();
+    if(byBR) for(const e of list){
+      if(!groups.has(e.br)) groups.set(e.br,{br:e.br,events:[]});
+      groups.get(e.br).events.push(e);
+    }
+    const records=byBR?[...groups.values()]:list;
+    const pages=Math.max(1,Math.ceil(records.length/50));
     page=Math.min(page,pages-1);
-    shown=list.slice(page*50,page*50+50);
-    const columns=av?['BR','Status LH','Cidade','Tratativa']:['BR','Status LH','Horário','Operador','Resultado','Retorno da SPX','AT / RT'];
+    shown=records.slice(page*50,page*50+50);
+    const columns=av?['BR','Status LH','Cidade','Tratativa']:byBR?['BR','Status LH','Leituras','Histórico de bipagens']:['BR','Status LH','Horário','Operador','Resultado','Retorno da SPX','AT / RT'];
     const table=shown.map((e,i)=>{
+      if(byBR){
+        const history=e.events.map(scan=>'<div class="lh-reading"><b>'+h(scan.time)+' · '+h(op(scan))+'</b> · '+
+          h([scan.at,scan.rt,result(scan),scan.msg].filter(Boolean).join(' · '))+'</div>').join('');
+        return '<tr class="'+(!packs.has(e.br)?'awaiting':'')+'"><td>'+h(e.br)+'</td><td>'+h(status(e.br))+'</td><td>'+e.events.length+'</td><td>'+history+'</td></tr>';
+      }
       const row=packs.get(e.br);
       const detail=av && row?info(row):null;
       const cells=av?[e.br,status(e.br),detail?.city]:
@@ -270,20 +290,41 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     }).join('');
     root.innerHTML='<div class="cf-tools">'+tools+button('clear',av?'Remover avulsos':'Remover todas','trash-2','mini-button danger')+'</div>'+
       '<div class="cf-sync" role="status">'+h(sync)+' '+button('sync','Sincronizar','refresh-cw')+
-      ' Tratativas da LH · '+lhDay.split('-').reverse().join('/')+' <b>'+h(report)+'</b></div>'+
-      '<div class="cf-stats">'+stats.map(([k,v])=>'<article class="kpi"><span>'+k+'</span><strong>'+number(v)+'</strong></article>').join('')+'</div>'+
+      ' Tratativas da LH · '+lhDay.split('-').reverse().join('/')+' <b>'+h(report)+'</b>'+
+      (av?'':'<b class="cf-copy-status"></b>')+'</div>'+
+      '<div class="cf-stats">'+stats.map(([k,v,id])=>{
+        const content='<span>'+k+'</span><strong>'+number(v)+'</strong>';
+        return av?'<article class="kpi">'+content+'</article>':
+          '<button type="button" class="kpi" data-card="'+id+'" aria-pressed="'+(card===id)+'">'+content+'</button>';
+      }).join('')+'</div>'+
       (av?'':'<div class="cf-groups">'+summary('Leituras por operador',list.map(op))+summary('Leituras por status',list.map(e=>status(e.br)))+'</div>')+
       '<div class="cf-tools cf-filters">'+filterBar+'</div>'+
-      (av?'':'<div class="cf-export"><span role="status"><strong>'+number(list.length)+'</strong> de '+number(data.length)+' leituras do dia</span></div>')+
-      '<div class="table-wrap"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'<th></th></tr></thead><tbody>'+table+'</tbody></table></div>'+
-      '<div class="cf-tools">'+number(list.length)+' registros · '+(page+1)+' / '+pages+button('prev','Anterior','chevron-left')+button('next','Próxima','chevron-right')+'</div>';
+      (av?'':'<div class="cf-export"><span role="status">'+(byBR?selected[0]+' · <strong>'+number(records.length)+'</strong> BRs · '+number(list.length)+' leituras':'<strong>'+number(list.length)+'</strong> de '+number(data.length)+' leituras do dia')+'</span></div>')+
+      '<div class="table-wrap"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+(byBR?'':'<th></th>')+'</tr></thead><tbody>'+table+'</tbody></table></div>'+
+      '<div class="cf-tools">'+number(records.length)+' registros · '+(page+1)+' / '+pages+button('prev','Anterior','chevron-left')+button('next','Próxima','chevron-right')+'</div>';
     if(av) $('avInput').value=old;
     for(const b of root.querySelectorAll('[data-cmd]')) b.disabled=busy || !ready || b.dataset.cmd==='prev' && !page || b.dataset.cmd==='next' && page+1===pages;
     if(!av){
       const btn=root.querySelector('[data-cmd="export"]');
       btn.dataset.empty=String(!list.length);
       btn.disabled=btn.disabled || !list.length || !!exportWorker;
-      btn.onclick=()=>exportScans(list,status);
+      btn.onclick=()=>exportScans(list,status,byBR);
+      const copy=root.querySelector('[data-cmd="copy-brs"]');
+      const feedback=root.querySelector('.cf-copy-status');
+      copy.disabled=busy || !ready || !list.length;
+      copy.onclick=async ()=>{
+        const codes=[...new Set(list.map(e=>e.br))];
+        try{
+          await navigator.clipboard.writeText(codes.join('\n'));
+          feedback.textContent=codes.length===1?'1 BR copiada':number(codes.length)+' BRs copiadas';
+        }catch{
+          feedback.textContent='Não foi possível copiar. Confira a permissão da área de transferência.';
+        }
+      };
+      for(const tile of root.querySelectorAll('[data-card]')) tile.onclick=()=>{
+        card=tile.dataset.card;page=0;render();
+        root.querySelector('[aria-pressed="true"]').focus({preventScroll:true});
+      };
     }
     icons();
   }
@@ -347,7 +388,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
         if(!items.length || !confirm(cmd==='clear'?'Remover todos os registros de '+(av?'avulsos':'bipagem de todos os dias')+' ('+items.length+')?':'Remover '+(av?'a classificação':'esta leitura')+' de '+item.br+'?')) return;
         report='';return synchronize({type:av?'remove':'erase',items});
       }
-      if(cmd==='reset'){for(const k of Object.keys(filters)) delete filters[k];page=0;}
+      if(cmd==='reset'){for(const k of Object.keys(filters)) delete filters[k];if(!av) card='all';page=0;}
       if(cmd==='next') page++;
       if(cmd==='prev') page--;
       render();

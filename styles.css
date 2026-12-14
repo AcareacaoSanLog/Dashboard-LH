@@ -260,12 +260,24 @@ body.offline-mode .nav-button:is([data-view="avulsos"],[data-view="bipagem"]) { 
   background:#071a2a; color:var(--text); color-scheme:dark; border-radius:7px; font-size:14px;
 }
 #bipagem .cf-tools :is(input,select):focus { outline:1px solid var(--cyan); }
-#bipagem button:not([data-cmd^="del"]) {
+#bipagem button[data-cmd]:not([data-cmd^="del"]) {
   display:inline-flex; justify-content:center; align-items:center; gap:7px; min-height:36px;
 }
+#bipagem .cf-stats button.kpi {
+  display:grid; text-align:left; cursor:pointer; font:inherit; color:var(--text);
+  border:1px solid var(--line); transition:border-color .15s, background-color .15s;
+}
+#bipagem .cf-stats button.kpi:hover { border-color:var(--cyan); }
+#bipagem .cf-stats button.kpi[aria-pressed="true"] {
+  border-color:var(--cyan); box-shadow:inset 0 -3px var(--cyan);
+}
+#bipagem .cf-stats button.kpi:focus-visible { outline:2px solid white; outline-offset:2px; }
+#bipagem .lh-reading b { color:var(--cyan); }
 #bipagem .cf-tools:first-child [data-cmd="clear"] { margin-left:auto; color:var(--red); }
 #bipagem .cf-files { display:flex; gap:10px; max-width:100%; }
 #bipagem .cf-files button { height:40px; font-size:14px; border-radius:7px; }
+#bipagem [data-cmd="copy-brs"] { padding:8px 14px; color:#b6deff; border:1px solid #276596; background:#0b2b48; }
+#bipagem [data-cmd="copy-brs"]:enabled:hover { background:#12416a; border-color:#58afff; }
 #bipagem { container-type:inline-size; }
 #bipagem .cf-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:16px 0 0; }
 @container (min-width:1180px) {
@@ -275,6 +287,10 @@ body.offline-mode .nav-button:is([data-view="avulsos"],[data-view="bipagem"]) { 
   #bipagem .cf-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   #bipagem .cf-files { width:100%; }
   #bipagem .cf-files button { flex:1 1 0; height:auto; min-height:44px; padding:6px; white-space:normal; }
+}
+@container (max-width:520px) {
+  #bipagem .cf-files { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #bipagem .cf-files [data-cmd="import"] { grid-column:1/-1; }
 }
 #bipagem .cf-filters button { height:39px; }
 #bipagem .cf-export {

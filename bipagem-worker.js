@@ -50,19 +50,39 @@ async function rowsOf(file){
   const book=XLSX.read(buffer,opts);
   return XLSX.utils.sheet_to_json(book.Sheets[opts.sheets?.[0] || book.SheetNames[0]],{defval:''});
 }
-function exportWorkbook(rows){
+function exportWorkbook(rows,byBR){
   const header=['BR','Data','Horário','Operador','Status LH','Situação','Resultado','Retorno da SPX','AT','RT','Bipador','Origem','Conferência','ID do evento'];
+  const widths=[22,14,14,30,24,40,22,65,24,24,24,30,32,24];
+  if(byBR){
+    const groups=new Map();
+    for(const row of rows){
+      if(!groups.has(row[0])) groups.set(row[0],[]);
+      groups.get(row[0]).push(row);
+    }
+    rows=Array.from(groups.values(),events=>{
+      const values=events[0].map((value,i)=>{
+        if([0,1,4].includes(i)) return value;
+        const entries=events.map(row=>row[i]||'');
+        if(i===5) return [...new Set(entries.flatMap(v=>v.split(' | ')))].join(' | ');
+        return entries.some(Boolean)?entries.map(v=>v||'—').join(' | '):'';
+      });
+      values.push(events.length);
+      return values;
+    });
+    header.push('Leituras');
+    widths.push(12);
+  }
   const sheet=XLSX.utils.aoa_to_sheet([header,...rows]);
-  sheet['!cols']=[22,14,14,30,24,40,22,65,24,24,24,30,32,24].map(wch=>({wch}));
+  sheet['!cols']=widths.map(wch=>({wch}));
   sheet['!autofilter']={ref:sheet['!ref']};
   const book=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book,sheet,'Bipagens');
   const buffer=XLSX.write(book,{type:'array',bookType:'xlsx',compression:true});
   postMessage({buffer},[buffer]);
 }
-onmessage=async ({data:{files,day,exportRows}})=>{
+onmessage=async ({data:{files,day,exportRows,byBR}})=>{
   try {
-    if(exportRows) return exportWorkbook(exportRows);
+    if(exportRows) return exportWorkbook(exportRows,byBR);
     const events=[];
     let skipped=0;
     for(const f of files){
