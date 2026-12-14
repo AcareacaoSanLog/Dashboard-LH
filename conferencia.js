@@ -143,6 +143,8 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     synchronize();
   }
   function stop(){
+    exportWorker?.terminate();
+    exportWorker=null;
     token++;key='';ready=false;busy=false;restore();packs.clear();
     $('avulsos').replaceChildren();$('bipagem').replaceChildren();
   }
@@ -160,7 +162,49 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     for(const name of items) counts.set(name,(counts.get(name)||0)+1);
     return '<section><strong>'+title+'</strong><div>'+[...counts].sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<span>'+h(k)+' <b>'+number(n)+'</b></span>').join('')+'</div></section>';
   }
-  let shown=[];
+  let shown=[], exportWorker=null;
+  const situations=e=>[
+    packs.has(e.br)?'Na LH':waiting,
+    failed(e)&&'Com erro',
+    grouped.get(e.br)?.length>1&&'Múltiplas',
+    (!e.result || /sem confirma/i.test(e.result))&&'Sem confirmação'
+  ].filter(Boolean);
+
+  function exportScans(list,status){
+    if(exportWorker || !list.length || busy || !ready) return;
+    const filename='Bipagens-LH-'+day+'.xlsx';
+    const finish=error=>{
+      exportWorker?.terminate();
+      exportWorker=null;
+      const btn=$('bipagem').querySelector('[data-cmd="export"]');
+      if(btn){
+        btn.disabled=busy || !ready || btn.dataset.empty==='true';
+        btn.lastChild.textContent='Exportar bipagens filtradas';
+      }
+      if(error) alert('Não foi possível gerar a planilha. '+error);
+    };
+    try{
+      exportWorker=new Worker('bipagem-worker.js?v=lh1214d');
+      const btn=$('bipagem').querySelector('[data-cmd="export"]');
+      btn.disabled=true;
+      btn.lastChild.textContent='Gerando Excel…';
+      exportWorker.onerror=()=>finish('Verifique a conexão e tente novamente.');
+      exportWorker.onmessage=({data})=>{
+        if(data.error) return finish(data.error);
+        try{
+          const link=document.createElement('a');
+          link.download=filename;
+          link.href=URL.createObjectURL(new Blob([data.buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+        }finally{finish();}
+      };
+      exportWorker.postMessage({exportRows:list.map(e=>[
+        e.br,e.day,e.time,e.op,status(e.br),situations(e).join(' | '),e.result,e.msg,
+        e.at,e.rt,e.device,e.origin,e.check,e.id
+      ])});
+    }catch(error){finish(error.message);}
+  }
   function render(){
     if($('avCount')) $('avCount').textContent=number(labels.size);
     const view=active();
@@ -182,17 +226,11 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     const filterBar='<label>Buscar BR<input type="search" data-q="'+search+'" placeholder="BR…" value="'+h(filters[search]||'')+'"></label>'+
       (av?'':options('op','Operador',data.map(op))+options('status','Status LH',data.map(e=>status(e.br)))+options('result','Resultado',data.map(result)))+
       options(pendingName,'Situação',av?['Aguardando LH','Na LH']:['Aguardando LH','Na LH','Com erro','Múltiplas','Sem confirmação'])+button('reset','Limpar','filter-x');
+    const query=(filters[search]||'').trim().toUpperCase();
     const list=data.filter(e=>{
-      if(!e.br.includes((filters[search]||'').trim().toUpperCase())) return false;
+      if(!e.br.includes(query)) return false;
       if(!av && (filters.op && filters.op!==op(e) || filters.status && filters.status!==status(e.br) || filters.result && filters.result!==result(e))) return false;
-      switch(filters[pendingName]){
-        case waiting:return !packs.has(e.br);
-        case 'Na LH':return packs.has(e.br);
-        case 'Com erro':return failed(e);
-        case 'Múltiplas':return grouped.get(e.br).length>1;
-        case 'Sem confirmação':return !e.result || /sem confirma/i.test(e.result);
-        default:return true;
-      }
+      return !filters[pendingName] || situations(e).includes(filters[pendingName]);
     });
     const unique=new Set(list.map(e=>e.br)),found=[...unique].filter(br=>packs.has(br)).length;
     const stats=av?[['Cadastradas',labels.size],['Na LH',found],['Fora da LH',unique.size-found]]:
@@ -214,10 +252,19 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
       ' Tratativas da LH · '+lhDay.split('-').reverse().join('/')+' <b>'+h(report)+'</b></div>'+
       '<div class="cf-stats">'+stats.map(([k,v])=>'<article class="kpi"><span>'+k+'</span><strong>'+number(v)+'</strong></article>').join('')+'</div>'+
       (av?'':'<div class="cf-groups">'+summary('Leituras por operador',list.map(op))+summary('Leituras por status',list.map(e=>status(e.br)))+'</div>')+
-      '<div class="cf-tools">'+filterBar+'</div><div class="table-wrap"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'<th></th></tr></thead><tbody>'+table+'</tbody></table></div>'+
+      '<div class="cf-tools cf-filters">'+filterBar+'</div>'+
+      (av?'':'<div class="cf-export"><span role="status"><strong>'+number(list.length)+'</strong> de '+number(data.length)+' leituras do dia</span>'+
+        button('export',exportWorker?'Gerando Excel…':'Exportar bipagens filtradas','file-down','mini-button')+'</div>')+
+      '<div class="table-wrap"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'<th></th></tr></thead><tbody>'+table+'</tbody></table></div>'+
       '<div class="cf-tools">'+number(list.length)+' registros · '+(page+1)+' / '+pages+button('prev','Anterior','chevron-left')+button('next','Próxima','chevron-right')+'</div>';
     if(av) $('avInput').value=old;
     for(const b of root.querySelectorAll('[data-cmd]')) b.disabled=busy || !ready || b.dataset.cmd==='prev' && !page || b.dataset.cmd==='next' && page+1===pages;
+    if(!av){
+      const btn=root.querySelector('[data-cmd="export"]');
+      btn.dataset.empty=String(!list.length);
+      btn.disabled=btn.disabled || !list.length || !!exportWorker;
+      btn.onclick=()=>exportScans(list,status);
+    }
     icons();
   }
 
@@ -233,7 +280,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
       if(caret!=null) input.setSelectionRange(caret,caret);
     });
     root.addEventListener('change',async ({target:t})=>{
-      if(t.id==='scanDay' && t.value){day=t.value;page=0;report='';index();render();}
+      if(t.id==='scanDay'){day=t.value || day;page=0;report='';index();render();}
       if(t.id!=='scanFiles'|| !t.files.length || busy) return;
       const files=Array.from(t.files),current=token;
       busy=true;report='Lendo bipagens…';render();

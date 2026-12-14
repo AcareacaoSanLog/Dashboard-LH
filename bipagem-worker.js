@@ -50,8 +50,19 @@ async function rowsOf(file){
   const book=XLSX.read(buffer,opts);
   return XLSX.utils.sheet_to_json(book.Sheets[opts.sheets?.[0] || book.SheetNames[0]],{defval:''});
 }
-onmessage=async ({data:{files,day}})=>{
+function exportWorkbook(rows){
+  const header=['BR','Data','Horário','Operador','Status LH','Situação','Resultado','Retorno da SPX','AT','RT','Bipador','Origem','Conferência','ID do evento'];
+  const sheet=XLSX.utils.aoa_to_sheet([header,...rows]);
+  sheet['!cols']=[22,14,14,30,24,40,22,65,24,24,24,30,32,24].map(wch=>({wch}));
+  sheet['!autofilter']={ref:sheet['!ref']};
+  const book=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book,sheet,'Bipagens');
+  const buffer=XLSX.write(book,{type:'array',bookType:'xlsx',compression:true});
+  postMessage({buffer},[buffer]);
+}
+onmessage=async ({data:{files,day,exportRows}})=>{
   try {
+    if(exportRows) return exportWorkbook(exportRows);
     const events=[];
     let skipped=0;
     for(const f of files){
