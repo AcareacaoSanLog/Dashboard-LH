@@ -1523,7 +1523,7 @@
     db: supabaseClient, table: CLOUD_TABLE, id: CLOUD_ID, openDb: openLocalStateDb,
     store: LOCAL_DB_STORE, enabled: CLOUD_STATE_ENABLED, rows: () => state.rows,
     brOf, statusOf, html, number, prepare: prepareImportFiles, icons: refreshIcons, active: activeViewId,
-    info: row => ({city:value(row,'city'), treatment:combinedTreatment(row)}),
+    info: row => ({city:value(row,'city'), manual:latestTreatmentOf(row)}),
     drivers: data => {
       if (data) {
         Object.assign(driverDb, data.directory);
@@ -3780,7 +3780,7 @@
         <td>${html(value(row, 'city'))}</td>
         <td>${html(value(row, 'bairro'))}</td>
         <td>${statusPill(displayStatusOf(row))}</td>
-        <td class="cf-note">${html(combinedTreatment(row, ''))}</td>
+        <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row))}</td>
         <td><button class="mini-button danger" data-remove-damage="${html(row.__txfRowId)}">Remover</button></td>
       </tr>
     `).join('') || '<tr><td colspan="7">Nenhuma avaria cadastrada.</td></tr>';
@@ -4555,7 +4555,7 @@
         <td>${html(value(row, 'bairro'))}</td>
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
-        <td class="cf-note">${html(combinedTreatment(row))}</td>
+        <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row))}</td>
       </tr>
     `;
     }).join('') || `<tr><td colspan="8">Nada encontrado com os filtros atuais.</td></tr>`;
@@ -4583,7 +4583,7 @@
         <td>${html(value(row, 'bairro'))}</td>
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
-        <td class="cf-note">${html(combinedTreatment(row, 'Avaria registrada'))}</td>
+        <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row, 'Avaria registrada'))}</td>
       </tr>
     `;
   }
@@ -4607,9 +4607,7 @@
         <td>${html(value(row, 'bairro'))}</td>
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
-        <td>
-          <div class="cf-note">${html(conference.annotate(brOf(row)))}</div>
-          <textarea class="treatment-input" data-treatment-row="${html(row.__txfRowId || '')}" rows="2" placeholder="Descreva a tratativa realizada">${html(latestTreatmentOf(row, ''))}</textarea>
+        <td class="cf-note">${conference.treatmentHtml(brOf(row))}<textarea class="treatment-input" aria-label="Tratativa manual" data-treatment-row="${html(row.__txfRowId || '')}" rows="2" placeholder="Tratativa manual">${html(latestTreatmentOf(row, ''))}</textarea>
         </td>
       </tr>
     `;

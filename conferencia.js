@@ -38,6 +38,17 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     ].filter(Boolean).join('\n'));
     return lines.join('\n\n');
   }
+  function treatmentHtml(br,manual=''){
+    const content=labels.has(br)?['<strong class="lh-tag">AVULSO</strong>']:[];
+    for(const e of operational.get(br)||[]){
+      const operator=e.op?'Bipado por <strong>'+h(e.op)+'</strong>':'Operador não informado';
+      content.push('<div class="lh-reading"><div class="lh-person"><span>'+operator+'</span><time>'+h(e.time)+'</time></div>'+
+        (e.result?'<div class="lh-field"><span>Resultado</span><b>'+h(e.result)+'</b></div>':'')+
+        (e.msg?'<div class="lh-field"><span>Retorno SPX</span><div>'+h(e.msg)+'</div></div>':'')+'</div>');
+    }
+    if(manual) content.push('<div class="lh-manual">'+(content.length?'<b>Tratativa manual</b>':'')+h(manual)+'</div>');
+    return content.join('');
+  }
   function rebuild(epoch){
     packs=new Map();
     for(const row of rows()) packs.set(brOf(row),row);
@@ -183,9 +194,11 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     const columns=av?['BR','Status LH','Cidade','Tratativa']:['BR','Status LH','Horário','Operador','Resultado','Retorno da SPX','AT / RT'];
     const table=shown.map((e,i)=>{
       const row=packs.get(e.br);
-      const cells=av?[e.br,status(e.br),row?info(row).city:'',row?info(row).treatment:annotate(e.br)]:
+      const detail=av && row?info(row):null;
+      const cells=av?[e.br,status(e.br),detail?.city]:
         [e.br,status(e.br),e.time,op(e),result(e),e.msg,[e.at,e.rt].filter(Boolean).join(' / ')];
-      return '<tr class="'+(!row?'awaiting':'')+'">'+cells.map(v=>'<td>'+h(v||'—')+'</td>').join('')+'<td>'+button('del'+i,'Remover','trash-2')+'</td></tr>';
+      const note=av?'<td class="cf-note">'+treatmentHtml(e.br,detail?.manual)+'</td>':'';
+      return '<tr class="'+(!row?'awaiting':'')+'">'+cells.map(v=>'<td>'+h(v||'—')+'</td>').join('')+note+'<td>'+button('del'+i,'Remover','trash-2')+'</td></tr>';
     }).join('');
     root.innerHTML='<div class="cf-tools">'+tools+button('clear',av?'Remover avulsos':'Remover todas','trash-2','mini-button danger')+'</div>'+
       '<div class="cf-sync" role="status">'+h(sync)+' '+button('sync','Sincronizar','refresh-cw')+
@@ -265,5 +278,5 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     });
   }
   window.addEventListener('online',()=>synchronize());
-  return {start,stop,annotate,rebuild,render,count:()=>labels.size};
+  return {start,stop,annotate,treatmentHtml,rebuild,render,count:()=>labels.size};
 }
