@@ -1,0 +1,269 @@
+function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html,number,prepare,icons,drivers,refresh,active,enabled}) {
+  const $=id=>document.getElementById(id);
+  const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
+  const today=()=>calendar.format(new Date());
+  const eventKey=e=>JSON.stringify([e.day,e.br,e.time,e.op,e.id || [e.at,e.rt,e.device,e.origin,e.check,e.result,e.msg]]);
+  const failed=e=>/\b(erro|error|falha|rejeitad[oa]|inválid[oa]|recusad[oa]|failed|negad[oa])\b/i.test(e.result+' '+e.msg);
+  let packs=new Map(), scans=new Map(), labels=new Set(), grouped=new Map();
+  let lhDay='',day='',page=0,key='',busy=false,ready=false,report='',sync='',lastView='',token=0;
+  const filters={};
+  const h=html;
+  const waiting='Aguardando LH';
+  let operational=new Map();
+  function forDay(date){
+    const groups=new Map();
+    for(const e of scans.values()){
+      if(e.day!==date) continue;
+      if(!groups.has(e.br)) groups.set(e.br,[]);
+      groups.get(e.br).push(e);
+    }
+    for(const list of groups.values()) list.sort((a,b)=>a.time.localeCompare(b.time));
+    return groups;
+  }
+  function index(){
+    grouped=forDay(day);
+    operational=day===lhDay?grouped:forDay(lhDay);
+  }
+  function restore(value={}){
+    labels=new Set(value.labels || []);
+    scans=new Map((value.events || []).map(e=>[eventKey(e),e]));
+    index();
+  }
+  function snapshot(){return {labels:[...labels],events:[...scans.values()]};}
+  function annotate(br){
+    const lines=labels.has(br)?['AVULSO']:[];
+    for(const e of operational.get(br)||[]) lines.push([
+      (e.op?'Bipado por '+e.op:'Bipagem sem operador informado')+' às '+e.time,
+      e.result && 'Resultado: '+e.result,e.msg && 'Retorno da SPX: '+e.msg
+    ].filter(Boolean).join('\n'));
+    return lines.join('\n\n');
+  }
+  function rebuild(epoch){
+    packs=new Map();
+    for(const row of rows()) packs.set(brOf(row),row);
+    const next=epoch ? calendar.format(new Date(epoch)) : today();
+    if(!day || next!==lhDay){day=next;lhDay=next;index();}
+    render();
+  }
+  async function cache(value){
+    const owner=key;
+    const conn=await openDb();
+    return new Promise((resolve,reject)=>{
+      const tx=conn.transaction(store,value?'readwrite':'readonly');
+      const object=tx.objectStore(store);
+      const request=value?object.put(value,owner):object.get(owner);
+      tx.oncomplete=()=>{conn.close();resolve(request.result);};
+      tx.onabort=()=>{conn.close();reject(tx.error);};
+    });
+  }
+  async function remote(){
+    const {data,error}=await db.from(table).select('payload,updated_at').eq('id',id).single();
+    if(error || !data) throw Error('Sem acesso à base LH');
+    return data;
+  }
+  // Only replay explicit operations on the latest snapshot, never replace it with an old tab.
+  function apply(actions){
+    for(const a of actions){
+      if(a.type==='add') for(const br of a.items) labels.add(br);
+      if(a.type==='remove') for(const br of a.items) labels.delete(br);
+      if(a.type==='read') for(const e of a.items) if(!scans.has(eventKey(e))) scans.set(eventKey(e),e);
+      if(a.type==='erase') for(const k of a.items) scans.delete(k);
+    }
+    index();
+  }
+  let pending=[];
+  async function synchronize(action){
+    if(busy || !key) return;
+    busy=true;
+    const current=token;
+    sync='Sincronizando…';
+    render();
+    try{
+      if(!ready){
+        const saved=await cache().catch(()=>null);
+        if(current!==token) return;
+        restore(saved?.state);
+        pending=saved?.pending || [];
+        ready=true;
+      }
+      if(action){
+        apply([action]);
+        if(enabled) pending.push(action);
+        await cache({state:snapshot(),pending}).catch(()=>{sync='Armazenamento local indisponível';});
+      }
+      if(current!==token) return;
+      if(enabled){
+        for(let i=0;i<4;i++){
+          const data=await remote();
+          if(current!==token) return;
+          drivers(data.payload.lhDrivers);
+          restore(data.payload.lhConference);
+          apply(pending);
+          if(!pending.length) break;
+          const payload={...data.payload,lhConference:snapshot()};
+          const result=await db.from(table).update({payload}).eq('id',id).eq('updated_at',data.updated_at).select('updated_at');
+          if(current!==token) return;
+          if(result.error) throw result.error;
+          if(result.data?.length){pending=[];break;}
+        }
+        if(pending.length) throw Error('Conflito');
+        sync='Sincronizado com a nuvem';
+      } else sync='Modo local';
+      await cache({state:snapshot(),pending}).catch(()=>{sync=enabled?'Nuvem atualizada • sem cópia local':'Falha ao salvar localmente';});
+    }catch{
+      sync=pending.length?'Envio pendente • tente sincronizar':'Nuvem indisponível • confira a conexão';
+    }finally{
+      if(current===token){busy=false;render();refresh();}
+    }
+  }
+  function start(user){
+    const next='lh-conference-v1:'+user;
+    if(next===key) return;
+    token++;key=next;busy=false;ready=false;report='';pending=[];restore();
+    synchronize();
+  }
+  function stop(){
+    token++;key='';ready=false;busy=false;restore();packs.clear();
+    $('avulsos').replaceChildren();$('bipagem').replaceChildren();
+  }
+  function button(cmd,label,icon,style='mini-button'){
+    return '<button type="button" class="'+style+'" data-cmd="'+cmd+'" title="'+label+'" aria-label="'+label+'">'+
+      (icon?'<i data-lucide="'+icon+'"></i>':'')+(cmd.startsWith('del')?'':label)+'</button>';
+  }
+  function options(name,label,values){
+    const entries=[...new Set(values)].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    if(!entries.includes(filters[name])) filters[name]='';
+    return '<label>'+label+'<select data-q="'+name+'"><option value="">Todos</option>'+entries.map(v=>'<option '+(filters[name]===v?'selected':'')+'>'+h(v)+'</option>').join('')+'</select></label>';
+  }
+  function summary(title,items){
+    const counts=new Map();
+    for(const name of items) counts.set(name,(counts.get(name)||0)+1);
+    return '<section><strong>'+title+'</strong><div>'+[...counts].sort((a,b)=>b[1]-a[1]).map(([k,n])=>'<span>'+h(k)+' <b>'+number(n)+'</b></span>').join('')+'</div></section>';
+  }
+  let shown=[];
+  function render(){
+    if($('avCount')) $('avCount').textContent=number(labels.size);
+    const view=active();
+    if(!['avulsos','bipagem'].includes(view) || !key) return;
+    if(view!==lastView){lastView=view;page=0;report='';}
+    const av=view==='avulsos',root=$(view),search=av?'aq':'bq';
+    const old=$('avInput')?.value || '';
+    const statusCache=new Map();
+    const status=br=>{
+      if(!packs.has(br)) return waiting;
+      if(!statusCache.has(br)) statusCache.set(br,statusOf(packs.get(br)) || 'Sem status');
+      return statusCache.get(br);
+    };
+    const op=e=>e.op || 'Não informado',result=e=>e.result || 'Sem resultado';
+    const data=av?[...labels].map(br=>({br})):[...grouped.values()].flat();
+    const tools=av?'<textarea id="avInput" rows="2" aria-label="BRs" placeholder="BR individual ou lista de BRs"></textarea>'+button('add','Cadastrar','plus','import-button'):
+      '<label>Dia operacional<input type="date" id="scanDay" value="'+day+'"></label><input type="file" hidden multiple id="scanFiles" accept=".xls,.xlsx,.csv,.zip,.json">'+button('import','Importar bipagens','file-up','import-button');
+    const pendingName=av?'ap':'bp';
+    const filterBar='<label>Buscar BR<input type="search" data-q="'+search+'" placeholder="BR…" value="'+h(filters[search]||'')+'"></label>'+
+      (av?'':options('op','Operador',data.map(op))+options('status','Status LH',data.map(e=>status(e.br)))+options('result','Resultado',data.map(result)))+
+      options(pendingName,'Situação',av?['Aguardando LH','Na LH']:['Aguardando LH','Na LH','Com erro','Múltiplas','Sem confirmação'])+button('reset','Limpar','filter-x');
+    const list=data.filter(e=>{
+      if(!e.br.includes((filters[search]||'').trim().toUpperCase())) return false;
+      if(!av && (filters.op && filters.op!==op(e) || filters.status && filters.status!==status(e.br) || filters.result && filters.result!==result(e))) return false;
+      switch(filters[pendingName]){
+        case waiting:return !packs.has(e.br);
+        case 'Na LH':return packs.has(e.br);
+        case 'Com erro':return failed(e);
+        case 'Múltiplas':return grouped.get(e.br).length>1;
+        case 'Sem confirmação':return !e.result || /sem confirma/i.test(e.result);
+        default:return true;
+      }
+    });
+    const unique=new Set(list.map(e=>e.br)),found=[...unique].filter(br=>packs.has(br)).length;
+    const stats=av?[['Cadastradas',labels.size],['Na LH',found],['Fora da LH',unique.size-found]]:
+      [['Leituras',list.length],['BRs únicas',unique.size],['Na LH',found],['Aguardando LH',unique.size-found],['BRs com múltiplas',[...unique].filter(br=>grouped.get(br).length>1).length],['BRs com erro',new Set(list.filter(failed).map(e=>e.br)).size]];
+    const pages=Math.max(1,Math.ceil(list.length/50));
+    page=Math.min(page,pages-1);
+    shown=list.slice(page*50,page*50+50);
+    const columns=av?['BR','Status LH','Cidade','Tratativa']:['BR','Status LH','Horário','Operador','Resultado','Retorno da SPX','AT / RT'];
+    const table=shown.map((e,i)=>{
+      const row=packs.get(e.br);
+      const cells=av?[e.br,status(e.br),row?info(row).city:'',row?info(row).treatment:annotate(e.br)]:
+        [e.br,status(e.br),e.time,op(e),result(e),e.msg,[e.at,e.rt].filter(Boolean).join(' / ')];
+      return '<tr class="'+(!row?'awaiting':'')+'">'+cells.map(v=>'<td>'+h(v||'—')+'</td>').join('')+'<td>'+button('del'+i,'Remover','trash-2')+'</td></tr>';
+    }).join('');
+    root.innerHTML='<div class="cf-tools">'+tools+button('clear',av?'Remover avulsos':'Remover todas','trash-2','mini-button danger')+'</div>'+
+      '<div class="cf-sync" role="status">'+h(sync)+' '+button('sync','Sincronizar','refresh-cw')+
+      ' Tratativas da LH · '+lhDay.split('-').reverse().join('/')+' <b>'+h(report)+'</b></div>'+
+      '<div class="cf-stats">'+stats.map(([k,v])=>'<article class="kpi"><span>'+k+'</span><strong>'+number(v)+'</strong></article>').join('')+'</div>'+
+      (av?'':'<div class="cf-groups">'+summary('Leituras por operador',list.map(op))+summary('Leituras por status',list.map(e=>status(e.br)))+'</div>')+
+      '<div class="cf-tools">'+filterBar+'</div><div class="table-wrap"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'<th></th></tr></thead><tbody>'+table+'</tbody></table></div>'+
+      '<div class="cf-tools">'+number(list.length)+' registros · '+(page+1)+' / '+pages+button('prev','Anterior','chevron-left')+button('next','Próxima','chevron-right')+'</div>';
+    if(av) $('avInput').value=old;
+    for(const b of root.querySelectorAll('[data-cmd]')) b.disabled=busy || !ready || b.dataset.cmd==='prev' && !page || b.dataset.cmd==='next' && page+1===pages;
+    icons();
+  }
+
+  for(const root of [$('avulsos'),$('bipagem')]){
+    root.addEventListener('input',({target:t})=>{
+      if(!t.dataset.q) return;
+      const name=t.dataset.q;
+      filters[name]=t.value;page=0;
+      const caret=t.selectionStart;
+      render();
+      const input=root.querySelector('[data-q="'+name+'"]');
+      input.focus({preventScroll:true});
+      if(caret!=null) input.setSelectionRange(caret,caret);
+    });
+    root.addEventListener('change',async ({target:t})=>{
+      if(t.id==='scanDay' && t.value){day=t.value;page=0;report='';index();render();}
+      if(t.id!=='scanFiles'|| !t.files.length || busy) return;
+      const files=Array.from(t.files),current=token;
+      busy=true;report='Lendo bipagens…';render();
+      try{
+        const json=files.filter(f=>/\.json$/i.test(f.name));
+        const sheets=await prepare(files.filter(f=>!json.includes(f)));
+        const {events,skipped}=await new Promise((resolve,reject)=>{
+          const w=new Worker('bipagem-worker.js');
+          w.onmessage=({data})=>{w.terminate();data.error?reject(Error(data.error)):resolve(data);};
+          w.onerror=()=>{w.terminate();reject(Error('Falha ao processar o arquivo.'));};
+          w.postMessage({files:[...sheets.files,...json],day});
+        });
+        if(current!==token) return;
+        const days=new Set(events.map(e=>e.day));
+        if(!days.has(day)) day=[...days].sort().pop();
+        index();
+        const unique=new Map(events.map(e=>[eventKey(e),e]));
+        const items=[...unique.values()].filter(e=>!scans.has(eventKey(e)));
+        report=number(items.length)+' novas · '+number(events.length-items.length)+' repetidas · '+number(skipped)+' inválidas · '+days.size+' dia(s)';
+        page=0;busy=false;
+        await synchronize({type:'read',items});
+      }catch(e){if(current===token){report=e.message;busy=false;render();}}
+    });
+    root.addEventListener('click',({target})=>{
+      const cmd=target.closest('[data-cmd]')?.dataset.cmd;
+      if(!cmd || busy) return;
+      const av=root.id==='avulsos';
+      if(cmd==='import') return $('scanFiles').click();
+      if(cmd==='sync') return synchronize();
+      if(cmd==='add'){
+        const input=$('avInput');
+        const raw=input.value.toUpperCase().split(/[\s,;|]+/).filter(Boolean);
+        const valid=raw.filter(x=>/^BR[A-Z0-9]+$/.test(x));
+        const items=[...new Set(valid)].filter(br=>!labels.has(br));
+        const missing=items.filter(br=>!packs.has(br));
+        report=items.length+' cadastradas · '+(valid.length-items.length)+' repetidas · '+(raw.length-valid.length)+' inválidas · '+missing.length+' fora da LH '+missing.slice(0,5).join(', ');
+        if(!items.length) return render();
+        input.value='';filters.aq=filters.ap='';page=0;
+        return synchronize({type:'add',items});
+      }
+      if(cmd==='clear'||cmd.startsWith('del')){
+        const item=shown[Number(cmd.slice(3))];
+        const items=cmd==='clear'?[...(av?labels:scans.keys())]:[av?item.br:eventKey(item)];
+        if(!items.length || !confirm(cmd==='clear'?'Remover todos os registros de '+(av?'avulsos':'bipagem de todos os dias')+' ('+items.length+')?':'Remover '+(av?'a classificação':'esta leitura')+' de '+item.br+'?')) return;
+        report='';return synchronize({type:av?'remove':'erase',items});
+      }
+      if(cmd==='reset'){for(const k of Object.keys(filters)) delete filters[k];page=0;}
+      if(cmd==='next') page++;
+      if(cmd==='prev') page--;
+      render();
+    });
+  }
+  window.addEventListener('online',()=>synchronize());
+  return {start,stop,annotate,rebuild,render,count:()=>labels.size};
+}

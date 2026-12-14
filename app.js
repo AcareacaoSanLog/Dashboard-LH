@@ -1,23 +1,10 @@
 (function () {
   const cepMap = window.TXF_CEP_MAP || {};
   const driverDb = window.TXF_DRIVER_DB || { byId: {}, byName: {} };
-  const manualDriverCorrections = {
-    3839315: { id: '3839315', name: 'RYAN NUNES' },
-    702410: { id: '702410', name: 'LUIS ROBERTO CIRQUEIRA SAMPAIO' },
-    2074147: { id: '2074147', name: 'RAIQUE DE JESUS SANTOS' },
-    2527410: { id: '2527410', name: 'LARIANE SILVA SANTANA' },
-    2551853: { id: '2551853', name: 'LUIS EDUARDO PORTO PINHEIRO' },
-    2375728: { id: '2375728', name: 'GUSTAVO FERREIRA SANTOS' },
-    2140415: { id: '2140415', name: 'PAULO RICARDO LIMA DE JESUS' },
-    2066856: { id: '2066856', name: 'NATASHA GOMES LOPES' },
-    2139717: { id: '2139717', name: 'PAULO HENRIQUE NOVAIS NUNES' }
-  };
+  const manualDriverCorrections = {};
   const supabaseConfig = window.TXF_SUPABASE_CONFIG || {};
   const SUPABASE_URL = String(supabaseConfig.url || '').trim();
   const SUPABASE_KEY = String(supabaseConfig.key || '').trim();
-  const AUTH_ALLOWED_EMAILS = Array.isArray(supabaseConfig.allowedEmails)
-    ? supabaseConfig.allowedEmails.map(email => String(email || '').trim().toLowerCase()).filter(Boolean)
-    : [];
   const CLOUD_STATE_ENABLED = supabaseConfig.enableCloudState === true;
   const CLOUD_TABLE = 'dashboard_state';
   const CLOUD_ID = 'torre-controle-txf-latest';
@@ -329,6 +316,7 @@
   }
 
   function repairText(value) {
+    if (!/[?ÃƒÃ‚ï¿½]/.test(value)) return value;
     const commonFixed = value
       .replaceAll('Cr?tico', 'Crítico')
       .replaceAll('ocorr?ncias', 'ocorrências')
@@ -804,8 +792,7 @@
       return 'indexeddb';
     } catch (dbError) {
       console.warn('writeLocalPayloadToDb', dbError);
-      localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(payload));
-      return 'localStorage';
+      throw dbError;
     }
   }
 
@@ -960,7 +947,7 @@
     } catch (error) {
       console.warn('verifyAllowedUser cloud', error);
     }
-    return AUTH_ALLOWED_EMAILS.includes(email);
+    return false;
   }
 
   function getAuthErrorMessage(error) {
@@ -980,6 +967,7 @@
   async function applySession(session) {
     currentSession = session || null;
     if (!session) {
+      conference.stop();
       setAuthUi(null);
       clearSessionData();
       return;
@@ -996,6 +984,8 @@
     }
     setAuthUi(session);
     setAuthMessage('Acesso liberado.', 'ok');
+    conference.start(session.user.id);
+    if (appStarted && !state.rows.length && !cloudLoadInProgress) loadCloudState({ silent: true });
     startApp();
   }
 
@@ -1244,6 +1234,10 @@
       .eq('id', CLOUD_ID)
       .maybeSingle();
     if (error) throw error;
+    if (data?.payload?.lhDrivers) {
+      Object.assign(driverDb, data.payload.lhDrivers.directory);
+      Object.assign(manualDriverCorrections, data.payload.lhDrivers.corrections);
+    }
     return data?.payload || null;
   }
 
@@ -1420,7 +1414,7 @@
   async function loadCloudState(options = {}) {
     if (cloudLoadInProgress) return false;
     cloudLoadInProgress = true;
-    const viewBeforeLoad = activeViewId();
+    const beforeImport = state.importId;
     if (!options.silent) setCloudStatus(`${cloudPrefix()}: carregando última LH salva...`, 'warn');
     try {
       let payload = null;
@@ -1433,10 +1427,11 @@
         if (!options.silent) setCloudStatus(`${cloudPrefix()}: nenhuma LH salva ainda.`, 'warn');
         return false;
       }
+      if (state.importId !== beforeImport || importInProgress || !currentSession) return false;
       applyCloudRows(payload);
       const savedAt = payload?.savedAt;
       setCloudStatus(`${cloudPrefix()}: LH carregada de ${new Date(savedAt).toLocaleString('pt-BR')}.`, 'ok');
-      setView(options.openDashboard ? 'dashboard' : viewBeforeLoad, { persist: false });
+      setView(options.openDashboard ? 'dashboard' : activeViewId(), { persist: false });
       return true;
     } catch (error) {
       setCloudStatus(options.silent ? 'Nuvem: pronta para importar a LH do dia.' : 'Nuvem: não foi possível carregar a LH salva.', options.silent ? 'warn' : 'error');
@@ -1523,8 +1518,35 @@
     return rowAction;
   }
 
+  const brOf = row => trackingKey(value(row, 'tracking'));
+  const conference = createConference({
+    db: supabaseClient, table: CLOUD_TABLE, id: CLOUD_ID, openDb: openLocalStateDb,
+    store: LOCAL_DB_STORE, enabled: CLOUD_STATE_ENABLED, rows: () => state.rows,
+    brOf, statusOf, html, number, prepare: prepareImportFiles, icons: refreshIcons, active: activeViewId,
+    info: row => ({city:value(row,'city'), treatment:combinedTreatment(row)}),
+    drivers: data => {
+      if (data) {
+        Object.assign(driverDb, data.directory);
+        Object.assign(manualDriverCorrections, data.corrections);
+      }
+    },
+    refresh: () => {
+      if (!appStarted) return;
+      if (els.modal.open) renderModalRows();
+      if (activeViewId() === 'received') renderReceivedMonitor();
+      if (activeViewId() === 'soc-lh') renderSocLhMonitor();
+      renderDamageView();
+    }
+  });
+
+  function combinedTreatment(row, fallback = '') {
+    const automatic = conference.annotate(brOf(row));
+    const manual = latestTreatmentOf(row);
+    return [automatic, manual && automatic ? 'Tratativa manual: ' + manual : manual || fallback].filter(Boolean).join('\n\n');
+  }
+
   function treatmentOrActionOf(row, fallback = '') {
-    return latestTreatmentOf(row) || latestStatusActionOf(row) || clean(fallback);
+    return combinedTreatment(row, latestStatusActionOf(row) || clean(fallback));
   }
 
   function ensureRowIds() {
@@ -2098,9 +2120,13 @@
   }
 
   function statusOf(row) {
-    if (row.__txfStatusOverride) return normalizeStatus(row.__txfStatusOverride);
-    return normalizeStatus(value(row, 'status') || row.__sheet || row.__file);
+    const rawStatus = row.__txfStatusOverride || value(row, 'status') || row.__sheet || row.__file;
+    if (statusCache.has(rawStatus)) return statusCache.get(rawStatus);
+    const normalized = normalizeStatus(rawStatus);
+    if (statusCache.size < 256) statusCache.set(rawStatus, normalized);
+    return normalized;
   }
+  const statusCache = new Map();
 
   function groupKey(parts) {
     return parts.map(part => clean(part).replaceAll('|', '/')).join('|');
@@ -2307,7 +2333,7 @@
           <small>${html(hint)}</small>
         </button>
       </article>
-    `).join('');
+    `).join('') + `<article class="kpi"><button type="button" data-view-jump="avulsos"><span>Avulsos</span><strong id="avCount">${number(conference.count())}</strong><small>BRs cadastradas</small></button></article>`;
   }
 
   function renderGoals(stats) {
@@ -3754,7 +3780,7 @@
         <td>${html(value(row, 'city'))}</td>
         <td>${html(value(row, 'bairro'))}</td>
         <td>${statusPill(displayStatusOf(row))}</td>
-        <td>${html(latestTreatmentOf(row, ''))}</td>
+        <td class="cf-note">${html(combinedTreatment(row, ''))}</td>
         <td><button class="mini-button danger" data-remove-damage="${html(row.__txfRowId)}">Remover</button></td>
       </tr>
     `).join('') || '<tr><td colspan="7">Nenhuma avaria cadastrada.</td></tr>';
@@ -3965,6 +3991,7 @@
   }
 
   function renderAll() {
+    conference.rebuild(state.importId ? importEpochFromId(state.importId) : 0);
     const stats = summarize();
     renderColumnReview();
     renderGlobalFilters();
@@ -3979,10 +4006,10 @@
     refreshCepCount();
     renderManualCepRegistry();
     renderStatusDashboard();
-    renderLhTable();
+    if (activeViewId() === 'lh-table') renderLhTable();
     renderTables(stats);
     renderDamageView();
-    renderRouteCalculator();
+    if (activeViewId() === 'route') renderRouteCalculator();
 
     if (activeViewId() === 'search') renderSearch();
     els.emptyState.classList.toggle('hidden', stats.total > 0);
@@ -4491,13 +4518,29 @@
     return rows;
   }
 
-  function renderModalRows() {
+  function renderModalRows(page = 0) {
     applyTreatmentRegistryToRows();
     renderModalHeader();
     const filteredRows = filteredModalRows();
     state.modalVisibleRows = filteredRows;
     els.modalSubtitle.textContent = `${number(filteredRows.length)} de ${number(state.currentRows.length)} pacotes encontrados`;
-    const rows = filteredRows.slice(0, 1500);
+    const size = 100;
+    const rows = filteredRows.slice(page * size, (page + 1) * size);
+    if (filteredRows.length > size) {
+      els.modalSubtitle.append(' · ' + (page + 1) + ' / ' + Math.ceil(filteredRows.length / size) + ' ');
+      for (const delta of [-1,1]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mini-button';
+        button.textContent = delta < 0 ? 'Anterior' : 'Próxima';
+        button.disabled = page + delta < 0 || (page + delta) * size >= filteredRows.length;
+        button.onclick = () => {
+          renderModalRows(page + delta);
+          els.modalRows.closest('.table-wrap').scrollTop = 0;
+        };
+        els.modalSubtitle.append(button);
+      }
+    }
     const actionable = isReceivedActionModal();
     const damageDetail = isDamageDetailModal();
     els.modalRows.innerHTML = rows.map(row => {
@@ -4512,17 +4555,14 @@
         <td>${html(value(row, 'bairro'))}</td>
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
+        <td class="cf-note">${html(combinedTreatment(row))}</td>
       </tr>
     `;
-    }).join('') || `<tr><td colspan="${actionable || damageDetail ? 8 : 7}">Nada encontrado com os filtros atuais.</td></tr>`;
+    }).join('') || `<tr><td colspan="8">Nada encontrado com os filtros atuais.</td></tr>`;
   }
 
   function renderModalHeader() {
-    if (isReceivedActionModal() || isDamageDetailModal()) {
       els.modalHeader.innerHTML = '<th>Tracking</th><th>Status</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Driver ID</th><th>Driver</th><th>Tratativa</th>';
-      return;
-    }
-    els.modalHeader.innerHTML = '<th>Tracking</th><th>Status</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Driver ID</th><th>Driver</th>';
   }
 
   function isReceivedActionModal() {
@@ -4543,7 +4583,7 @@
         <td>${html(value(row, 'bairro'))}</td>
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
-        <td>${html(latestTreatmentOf(row, 'Avaria registrada'))}</td>
+        <td class="cf-note">${html(combinedTreatment(row, 'Avaria registrada'))}</td>
       </tr>
     `;
   }
@@ -4568,6 +4608,7 @@
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
         <td>
+          <div class="cf-note">${html(conference.annotate(brOf(row)))}</div>
           <textarea class="treatment-input" data-treatment-row="${html(row.__txfRowId || '')}" rows="2" placeholder="Descreva a tratativa realizada">${html(latestTreatmentOf(row, ''))}</textarea>
         </td>
       </tr>
@@ -4629,7 +4670,7 @@
       value(row, 'bairro'),
       value(row, 'driverId'),
       value(row, 'driver'),
-      latestTreatmentOf(row, ''),
+      combinedTreatment(row, ''),
       latestStatusActionOf(row)
     ].join(' ');
   }
@@ -4650,7 +4691,7 @@
   }
 
   function copyRows(rows) {
-    const includeTreatment = rows.some(row => row.__txfTratativa || row.__txfStatusAction);
+    const includeTreatment = rows.some(row => combinedTreatment(row) || row.__txfStatusAction);
     const text = rows.map(row => [
       value(row, 'tracking'),
       statusOf(row),
@@ -4659,7 +4700,7 @@
       value(row, 'bairro'),
       value(row, 'driverId'),
       value(row, 'driver'),
-      ...(includeTreatment ? [latestStatusActionOf(row), latestTreatmentOf(row, '')] : [])
+      ...(includeTreatment ? [latestStatusActionOf(row), combinedTreatment(row, '')] : [])
     ].join('\t')).join('\n');
     navigator.clipboard?.writeText(text);
   }
@@ -4728,7 +4769,7 @@
   }
 
   function downloadRowsCsv(rows, filename) {
-    const includeTreatment = rows.some(row => row.__txfTratativa || row.__txfStatusAction);
+    const includeTreatment = rows.some(row => combinedTreatment(row) || row.__txfStatusAction);
     const header = ['Tracking', 'Status', 'CEP', 'Cidade', 'Bairro', 'Driver ID', 'Driver'].concat(includeTreatment ? ['Ação', 'Tratativa'] : []);
     const body = rows.map(row => [
       value(row, 'tracking'),
@@ -4738,7 +4779,7 @@
       value(row, 'bairro'),
       value(row, 'driverId'),
       value(row, 'driver'),
-      ...(includeTreatment ? [latestStatusActionOf(row), latestTreatmentOf(row, '')] : [])
+      ...(includeTreatment ? [latestStatusActionOf(row), combinedTreatment(row, '')] : [])
     ]);
     downloadCsv([header, ...body], filename);
   }
@@ -5134,10 +5175,12 @@
     setStatusOpen(['lh-table', 'received', 'soc-lh'].includes(nextId));
     if (els.emptyState) els.emptyState.classList.toggle('hidden', (state.stats?.total || 0) > 0);
     if (options.persist !== false) rememberViewId(nextId);
+    conference.render();
     if (nextId === 'received') renderReceivedMonitor();
     if (nextId === 'assigned') renderAssignedMonitor();
     if (nextId === 'soc-lh') renderSocLhMonitor();
     if (nextId === 'lh-table') renderLhTable();
+    if (nextId === 'route') renderRouteCalculator();
     if (nextId === 'on-hold') renderOnHoldMonitor();
     if (nextId === 'manager') refreshManagerSummaryNow();
     refreshIcons();
@@ -5228,7 +5271,7 @@
       if (error) console.warn('initAuth getSession', error);
       await applySession(data?.session || null);
       supabaseClient.auth.onAuthStateChange((_event, session) => {
-        applySession(session);
+        if (session?.access_token !== currentSession?.access_token) applySession(session);
       });
     } catch (error) {
       document.body.classList.remove('auth-checking');

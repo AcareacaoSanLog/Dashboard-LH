@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=tratativas-dashboard-tempo-real-20260712">
+  <link rel="stylesheet" href="styles.css?v=lh1214">
 </head>
 <body class="offline-mode auth-checking auth-locked">
   <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
@@ -67,6 +67,8 @@
         <button class="nav-button" data-view="quality"><i data-lucide="shield-alert"></i><span>🛡️ Qualidade</span><b id="qualityBadge">0</b></button>
         <button class="nav-button" data-view="manager"><i data-lucide="briefcase-business"></i><span>Gestor</span></button>
         <button class="nav-button" data-view="damage"><i data-lucide="triangle-alert"></i><span>Avarias</span></button>
+        <button class="nav-button" data-view="avulsos"><i data-lucide="package-plus"></i><span>Avulsos</span></button>
+        <button class="nav-button" data-view="bipagem"><i data-lucide="scan-barcode"></i><span>Conferência Bipagem</span></button>
         <button class="nav-button" data-view="cities"><i data-lucide="map-pin"></i><span>Cidades</span></button>
         <button class="nav-button" data-view="drivers"><i data-lucide="truck"></i><span>Drivers</span></button>
         <button class="nav-button tool-toggle" type="button" id="toolsToggle" aria-expanded="false">
@@ -225,6 +227,8 @@
         </section>
       </section>
 
+      <section class="view cf" id="avulsos"></section>
+      <section class="view cf" id="bipagem"></section>
       <section class="view" id="columns">
         <section class="panel">
           <div class="panel-head">
@@ -706,7 +710,7 @@
   <script src="vendor/supabase.min.js"></script>
   <script src="supabase-config.js"></script>
   <script src="cep-map.js?v=cep-atualizado-2-0-20260702"></script>
-  <script src="driver-db.js"></script>
-  <script src="app.js?v=tratativas-dashboard-tempo-real-20260709"></script>
+  <script src="conferencia.js?v=lh1214"></script>
+  <script src="app.js?v=lh1214"></script>
 </body>
 </html>
