@@ -38,6 +38,15 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     ].filter(Boolean).join('\n'));
     return lines.join('\n\n');
   }
+  function copyTreatment(br,action,manual){
+    const parts=labels.has(br)?['AVULSO']:[];
+    for(const e of operational.get(br)||[]){
+      parts.push([e.time,e.op || 'Operador não informado',e.result,e.msg && 'SPX: '+e.msg].filter(Boolean).join(' · '));
+    }
+    if(action && action!==manual) parts.push(action);
+    if(manual) parts.push(parts.length?'Manual: '+manual:manual);
+    return parts.join(' | ');
+  }
   function treatmentHtml(br,manual=''){
     const content=labels.has(br)?['<strong class="lh-tag">AVULSO</strong>']:[];
     for(const e of operational.get(br)||[]){
@@ -278,5 +287,5 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     });
   }
   window.addEventListener('online',()=>synchronize());
-  return {start,stop,annotate,treatmentHtml,rebuild,render,count:()=>labels.size};
+  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,count:()=>labels.size};
 }

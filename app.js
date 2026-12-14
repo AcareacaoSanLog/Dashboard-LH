@@ -4688,19 +4688,26 @@
     `).join('') || '<p class="muted">Nada encontrado.</p>';
   }
 
-  function copyRows(rows) {
-    const includeTreatment = rows.some(row => combinedTreatment(row) || row.__txfStatusAction);
-    const text = rows.map(row => [
-      value(row, 'tracking'),
-      statusOf(row),
-      cepOf(row),
-      value(row, 'city'),
-      value(row, 'bairro'),
-      value(row, 'driverId'),
-      value(row, 'driver'),
-      ...(includeTreatment ? [latestStatusActionOf(row), combinedTreatment(row, '')] : [])
-    ].join('\t')).join('\n');
-    navigator.clipboard?.writeText(text);
+  function clipboardCell(input) {
+    const text = String(input ?? '').replace(/[\t\r\n\u2028\u2029]+/g, ' ').trim();
+    return /^[=+@"-]/.test(text) ? "'" + text : text;
+  }
+
+  async function copyRows(rows) {
+    const lines = ['BR\tSTATUS\tCEP\tCIDADE\tBAIRRO\tID\tDRIVER\tTRATATIVA'];
+    for (const row of rows) {
+      const status = displayStatusOf(row);
+      lines.push([
+        value(row, 'tracking'), statusConfig[status]?.label || status, cepOf(row),
+        value(row, 'city'), value(row, 'bairro'), value(row, 'driverId'), value(row, 'driver'),
+        conference.copyTreatment(brOf(row), latestStatusActionOf(row), latestTreatmentOf(row))
+      ].map(clipboardCell).join('\t'));
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\r\n'));
+    } catch {
+      alert('Não foi possível copiar a lista. Verifique a permissão da área de transferência.');
+    }
   }
 
   function downloadPending() {
@@ -5086,7 +5093,7 @@
       renderModalFilterOptions();
       renderModalRows();
     });
-    els.copyRowsBtn.addEventListener('click', () => copyRows(state.modalVisibleRows.length ? state.modalVisibleRows : state.currentRows));
+    els.copyRowsBtn.addEventListener('click', () => copyRows(filteredModalRows()));
     els.copySummaryBtn.addEventListener('click', () => navigator.clipboard?.writeText(state.summary || 'Importe os arquivos para gerar o resumo.'));
     els.copyMissionBtn.addEventListener('click', () => navigator.clipboard?.writeText(state.summary || 'Importe os arquivos para gerar a missão.'));
     els.copyMapBtn.addEventListener('click', () => navigator.clipboard?.writeText(state.mapSummary || 'Importe os arquivos para gerar o mapa operacional.'));
