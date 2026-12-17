@@ -50,20 +50,20 @@ async function rowsOf(file){
   const book=XLSX.read(buffer,opts);
   return XLSX.utils.sheet_to_json(book.Sheets[opts.sheets?.[0] || book.SheetNames[0]],{defval:''});
 }
-function exportWorkbook(rows){
+function exportWorkbook(rows,sheetName='Bipagens'){
   const header=['BR','STATUS','CEP','CIDADE','BAIRRO','ID','DRIVER','TRATATIVA'];
   const widths=[22,22,13,24,26,16,32,110];
   const sheet=XLSX.utils.aoa_to_sheet([header,...rows]);
   sheet['!cols']=widths.map(wch=>({wch}));
   sheet['!autofilter']={ref:sheet['!ref']};
   const book=XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book,sheet,'Bipagens');
+  XLSX.utils.book_append_sheet(book,sheet,sheetName);
   const buffer=XLSX.write(book,{type:'array',bookType:'xlsx',compression:true});
   postMessage({buffer},[buffer]);
 }
-onmessage=async ({data:{files,day,exportRows}})=>{
+onmessage=async ({data:{files,day,exportRows,sheetName}})=>{
   try {
-    if(exportRows) return exportWorkbook(exportRows);
+    if(exportRows) return exportWorkbook(exportRows,sheetName);
     const events=[];
     let skipped=0;
     for(const f of files){

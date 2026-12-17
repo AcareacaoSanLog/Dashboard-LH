@@ -194,6 +194,7 @@
     lhBairroFilter: document.getElementById('lhBairroFilter'),
     lhCardsTitle: document.getElementById('lhCardsTitle'),
     lhStatusFilter: document.getElementById('lhStatusFilter'),
+    lhExportBtn: document.getElementById('lhExportBtn'),
     lhSummary: document.getElementById('lhSummary'),
     lhCityCards: document.getElementById('lhCityCards'),
     lhCityTable: document.getElementById('lhCityTable'),
@@ -3247,10 +3248,16 @@
     return 'Todos';
   }
 
-  function statusCityGroups(options = {}) {
+  function filteredLhRows(options = {}) {
     const statusMode = options.status || 'all';
     const selectedSet = new Set(options.cities || []);
     const selectedBairroSet = new Set(options.bairros || []);
+    return state.rows.filter(row => lhStatusMatches(statusOf(row), statusMode)
+      && (!selectedSet.size || selectedSet.has(value(row, 'city')))
+      && (!selectedBairroSet.size || selectedBairroSet.has(value(row, 'bairro'))));
+  }
+
+  function statusCityGroups(rows = filteredLhRows()) {
     const groups = new Map();
     const ensure = city => {
       const key = city || 'Sem cidade';
@@ -3258,12 +3265,9 @@
       return groups.get(key);
     };
 
-    state.rows.forEach(row => {
+    rows.forEach(row => {
       const status = statusOf(row);
-      if (!lhStatusMatches(status, statusMode)) return;
       const city = value(row, 'city');
-      if (selectedSet.size && !selectedSet.has(city)) return;
-      if (selectedBairroSet.size && !selectedBairroSet.has(value(row, 'bairro'))) return;
       const group = ensure(city);
       if (isSocLH(status)) group.socLH += 1;
       if (isReceived(status)) group.received += 1;
@@ -3274,11 +3278,7 @@
       .sort((a, b) => b.total - a.total || b.socLH - a.socLH || a.city.localeCompare(b.city, 'pt-BR'));
   }
 
-  function lhLocationGroups(options = {}) {
-    const statusMode = options.status || 'all';
-    const selectedSet = new Set(options.cities || []);
-    const selectedBairroSet = new Set(options.bairros || []);
-    const groupBy = options.groupBy === 'bairro' ? 'bairro' : 'city';
+  function lhLocationGroups(rows, groupBy) {
     const groups = new Map();
     const ensure = row => {
       const city = value(row, 'city') || 'Sem cidade';
@@ -3297,12 +3297,8 @@
       return groups.get(key);
     };
 
-    state.rows.forEach(row => {
+    rows.forEach(row => {
       const status = statusOf(row);
-      if (!lhStatusMatches(status, statusMode)) return;
-      const city = value(row, 'city');
-      if (selectedSet.size && !selectedSet.has(city)) return;
-      if (selectedBairroSet.size && !selectedBairroSet.has(value(row, 'bairro'))) return;
       const group = ensure(row);
       if (isSocLH(status)) group.socLH += 1;
       if (isReceived(status)) group.received += 1;
@@ -3599,13 +3595,10 @@
       state.lhTable.bairro = '';
       if (els.lhBairroFilter) els.lhBairroFilter.innerHTML = '';
     }
-    const groups = statusCityGroups({ status: statusMode, cities: selectedCityList, bairros: selectedBairroList });
-    const cardGroups = lhLocationGroups({
-      status: statusMode,
-      cities: selectedCityList,
-      bairros: selectedBairroList,
-      groupBy: showBairroFilter ? 'bairro' : 'city'
-    });
+    const rows = filteredLhRows({ status: statusMode, cities: selectedCityList, bairros: selectedBairroList });
+    const groups = statusCityGroups(rows);
+    const cardGroups = lhLocationGroups(rows, showBairroFilter ? 'bairro' : 'city');
+    els.lhExportBtn.disabled = !rows.length || !!lhExportWorker;
     const totals = lhTotalsFromGroups(groups);
     renderLhSummary(totals, groups, statusMode);
     renderLhCityCards(cardGroups, statusMode);
@@ -4729,13 +4722,49 @@
       value(row, 'city'), value(row, 'bairro'), value(row, 'driverId'), value(row, 'driver')];
   }
 
+  function packageReportRow(row) {
+    return [...packageFields(row),
+      conference.copyTreatment(brOf(row), latestStatusActionOf(row), latestTreatmentOf(row))
+    ].map(v => String(v ?? ''));
+  }
+
+  let lhExportWorker = null;
+  function exportLhTable() {
+    if (lhExportWorker) return;
+    const rows = filteredLhRows(state.lhTable);
+    if (!rows.length) return;
+    const btn = els.lhExportBtn;
+    const filename = 'Tabela-LH-' + state.lhTable.status + '.xlsx';
+    btn.disabled = true;
+    btn.querySelector('span').textContent = 'Gerando Excel…';
+    function finish(error) {
+      lhExportWorker?.terminate();
+      lhExportWorker = null;
+      btn.querySelector('span').textContent = 'Exportar Excel';
+      btn.disabled = !filteredLhRows(state.lhTable).length;
+      if (error) alert('Não foi possível exportar a Tabela LH. ' + error);
+    }
+    try {
+      lhExportWorker = new Worker('bipagem-worker.js?v=lh1217table');
+      lhExportWorker.onerror = () => finish('Confira a conexão e tente novamente.');
+      lhExportWorker.onmessage = ({data}) => {
+        if (data.error) return finish(data.error);
+        try {
+          const link = document.createElement('a');
+          link.download = filename;
+          link.href = URL.createObjectURL(new Blob([data.buffer], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        } finally { finish(); }
+      };
+      lhExportWorker.postMessage({exportRows: rows.map(packageReportRow), sheetName: 'Tabela LH'});
+    } catch (error) { finish(error.message); }
+  }
+
   async function copyRows(rows) {
     const lines = ['BR\tSTATUS\tCEP\tCIDADE\tBAIRRO\tID\tDRIVER\tTRATATIVA'];
     for (const row of rows) {
-      lines.push([
-        ...packageFields(row),
-        conference.copyTreatment(brOf(row), latestStatusActionOf(row), latestTreatmentOf(row))
-      ].map(clipboardCell).join('\t'));
+      lines.push(packageReportRow(row).map(clipboardCell).join('\t'));
     }
     try {
       await navigator.clipboard.writeText(lines.join('\r\n'));
@@ -4987,6 +5016,7 @@
       setRouteCities(cityGroups.map(group => group.name));
     });
     els.routeClearBtn.addEventListener('click', () => setRouteCities([]));
+    els.lhExportBtn.addEventListener('click', exportLhTable);
     els.lhStatusFilter?.addEventListener('change', () => {
       state.lhTable.status = els.lhStatusFilter.value || 'all';
       renderLhTable();

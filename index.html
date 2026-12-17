@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=lh1214h">
+  <link rel="stylesheet" href="styles.css?v=lh1217table">
 </head>
 <body class="offline-mode auth-checking auth-locked">
   <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
@@ -388,6 +388,9 @@
               <option value="soc-lh">SOC LH</option>
             </select>
           </div>
+          <button id="lhExportBtn" class="mini-button" disabled>
+            <i data-lucide="file-down"></i><span>Exportar Excel</span>
+          </button>
         </section>
         <div class="route-summary lh-summary" id="lhSummary"></div>
 
@@ -711,6 +714,6 @@
   <script src="supabase-config.js"></script>
   <script src="cep-map.js?v=cep-atualizado-2-0-20260702"></script>
   <script src="conferencia.js?v=lh1217excel"></script>
-  <script src="app.js?v=lh1217excel"></script>
+  <script src="app.js?v=lh1217table"></script>
 </body>
 </html>
