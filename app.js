@@ -22,6 +22,7 @@
   let cloudSaveTimer = null;
   let cloudSaveInProgress = false;
   let cloudSavePending = false;
+  let saveSession = 0;
   let cloudLoadInProgress = false;
   let localEditVersion = 0;
   let lastCloudSavedVersion = 0;
@@ -878,6 +879,8 @@
   }
 
   function clearSessionData() {
+    saveSession++;
+    cloudSavePending = false;
     window.clearTimeout(cloudSaveTimer);
     window.clearTimeout(managerRefreshTimer);
     managerRefreshTimer = null;
@@ -1340,7 +1343,7 @@
     return raw.length > 180 ? `${raw.slice(0, 180)}...` : raw;
   }
 
-  async function saveCloudState() {
+  async function saveCloudState(attempt = 0) {
     if (cloudSaveInProgress) return false;
     if (!state.rows.length) {
       window.clearTimeout(cloudSaveTimer);
@@ -1355,44 +1358,70 @@
     cloudSaveInProgress = true;
     cloudSavePending = false;
     const saveStartedVersion = localEditVersion;
+    const session = saveSession;
+    let retryDelay = 0;
+    let failed = false;
 
     try {
       if (CLOUD_STATE_ENABLED) {
         setCloudStatus('Nuvem: sincronizando últimas tratativas antes de salvar...', 'warn');
         await syncProtectedDataFromCloud({ silent: true, applyToRows: true });
+        if (session !== saveSession) return false;
       }
       const payload = buildLocalPayload();
       if (CLOUD_STATE_ENABLED) {
         setCloudStatus('Nuvem: salvando LH, tratativas e avarias...', 'warn');
         await upsertCloudPayload(payload);
+        if (session !== saveSession) return false;
       }
-      await writeLocalPayload(payload);
+      let localSaved = true;
+      try {
+        await writeLocalPayload(payload);
+      } catch (localError) {
+        if (!CLOUD_STATE_ENABLED) throw localError;
+        localSaved = false;
+      }
+      if (session !== saveSession) return false;
       lastCloudSavedVersion = Math.max(lastCloudSavedVersion, saveStartedVersion);
       if (localEditVersion > saveStartedVersion) {
         cloudSavePending = true;
         setCloudStatus(`${cloudPrefix()}: salvamento concluído. Salvando alterações recentes...`, 'warn');
+      } else if (!localSaved) {
+        setCloudStatus('Nuvem: LH salva. Cópia local indisponível.', 'warn');
       } else {
         setCloudStatus(`${cloudPrefix()}: última LH salva em ${new Date(payload.savedAt).toLocaleString('pt-BR')}.`, 'ok');
       }
       return true;
     } catch (error) {
-      cloudSavePending = false;
+      if (session !== saveSession) return false;
+      failed = true;
       const details = friendlyCloudError(error);
+      let backup = 'Sem cópia local. Não feche a aba.';
       try {
         await writeLocalPayload(buildLocalPayload());
+        backup = 'Cópia local salva.';
       } catch (localError) {
         console.warn('saveCloudState local fallback', localError);
       }
-      setCloudStatus(`Nuvem: falha ao salvar (${details}). Mantive backup local e tentarei no próximo salvamento.`, 'error');
+      if (session !== saveSession) return false;
+      const timeout = error?.code === '57014' || /statement timeout/i.test(details);
+      if (CLOUD_STATE_ENABLED && timeout) retryDelay = [5000, 15000][attempt] || 0;
+      if (retryDelay) {
+        setCloudStatus(`Nuvem: tempo limite atingido. ${backup} Nova tentativa em ${retryDelay / 1000} s.`, 'warn');
+      } else {
+        setCloudStatus(`${cloudPrefix()}: falha ao salvar (${details}). ${backup} Tente salvar novamente.`, 'error');
+      }
       console.warn('saveCloudState', error);
       return false;
     } finally {
       cloudSaveInProgress = false;
       const hasEditsAfterSaveStarted = localEditVersion > saveStartedVersion;
-      if ((cloudSavePending || hasEditsAfterSaveStarted) && state.rows.length) {
+      if ((cloudSavePending || hasEditsAfterSaveStarted || retryDelay) && state.rows.length) {
         cloudSavePending = true;
         window.clearTimeout(cloudSaveTimer);
-        cloudSaveTimer = window.setTimeout(() => saveCloudState(), 900);
+        cloudSaveTimer = window.setTimeout(() => saveCloudState(retryDelay && !hasEditsAfterSaveStarted ? attempt + 1 : 0), retryDelay || 900);
+      } else if (failed && session === saveSession) {
+        cloudSavePending = true;
       } else {
         clearCloudSavePendingFlag();
       }
@@ -1523,6 +1552,7 @@
     db: supabaseClient, table: CLOUD_TABLE, id: CLOUD_ID, openDb: openLocalStateDb,
     store: LOCAL_DB_STORE, enabled: CLOUD_STATE_ENABLED, rows: () => state.rows,
     brOf, statusOf, html, number, prepare: prepareImportFiles, icons: refreshIcons, active: activeViewId,
+    packageFields, actionOf: latestStatusActionOf,
     info: row => ({city:value(row,'city'), manual:latestTreatmentOf(row)}),
     drivers: data => {
       if (data) {
@@ -4693,13 +4723,17 @@
     return /^[=+@"-]/.test(text) ? "'" + text : text;
   }
 
+  function packageFields(row) {
+    const status = displayStatusOf(row);
+    return [value(row, 'tracking'), statusConfig[status]?.label || status, cepOf(row),
+      value(row, 'city'), value(row, 'bairro'), value(row, 'driverId'), value(row, 'driver')];
+  }
+
   async function copyRows(rows) {
     const lines = ['BR\tSTATUS\tCEP\tCIDADE\tBAIRRO\tID\tDRIVER\tTRATATIVA'];
     for (const row of rows) {
-      const status = displayStatusOf(row);
       lines.push([
-        value(row, 'tracking'), statusConfig[status]?.label || status, cepOf(row),
-        value(row, 'city'), value(row, 'bairro'), value(row, 'driverId'), value(row, 'driver'),
+        ...packageFields(row),
         conference.copyTreatment(brOf(row), latestStatusActionOf(row), latestTreatmentOf(row))
       ].map(clipboardCell).join('\t'));
     }

@@ -1,4 +1,4 @@
-function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html,number,prepare,icons,drivers,refresh,active,enabled}) {
+function createConference({db,table,id,openDb,store,rows,info,packageFields,actionOf,brOf,statusOf,html,number,prepare,icons,drivers,refresh,active,enabled}) {
   const $=id=>document.getElementById(id);
   const calendar=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'});
   const today=()=>calendar.format(new Date());
@@ -51,9 +51,9 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     ].filter(Boolean).join('\n'));
     return lines.join('\n\n');
   }
-  function copyTreatment(br,action,manual){
+  function copyTreatment(br,action,manual,events=operational.get(br)||[]){
     const parts=labels.has(br)?['AVULSO']:[];
-    for(const e of operational.get(br)||[]){
+    for(const e of events){
       parts.push([e.time,e.op || 'Operador não informado',scanReference(e)?.text,e.result,e.msg && 'SPX: '+e.msg].filter(Boolean).join(' · '));
     }
     if(action && action!==manual) parts.push(action);
@@ -186,7 +186,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
     (!e.result || /sem confirma/i.test(e.result))&&'Sem confirmação'
   ].filter(Boolean);
 
-  function exportScans(list,status,byBR){
+  function exportScans(list,byBR){
     if(exportWorker || !list.length || busy || !ready) return;
     const filename=(byBR?'BRs-LH-'+card+'-':'Bipagens-LH-')+day+'.xlsx';
     const finish=error=>{
@@ -200,7 +200,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
       if(error) alert('Não foi possível gerar a planilha. '+error);
     };
     try{
-      exportWorker=new Worker('bipagem-worker.js?v=lh1214g');
+      exportWorker=new Worker('bipagem-worker.js?v=lh1217excel');
       const btn=$('bipagem').querySelector('[data-cmd="export"]');
       btn.disabled=true;
       btn.lastChild.textContent='Gerando Excel…';
@@ -215,10 +215,14 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
           setTimeout(()=>URL.revokeObjectURL(link.href),30000);
         }finally{finish();}
       };
-      exportWorker.postMessage({byBR,exportRows:list.map(e=>[
-        e.br,e.day,e.time,e.op,status(e.br),situations(e).join(' | '),e.result,e.msg,
-        e.at,e.rt,e.device,e.origin,e.check,e.id
-      ])});
+      const exportRows=list.map(record=>{
+        const row=packs.get(record.br);
+        const fields=row?packageFields(row):[record.br,waiting,'','','','',''];
+        const events=byBR?record.events:[record];
+        const note=copyTreatment(record.br,row && actionOf(row),row && info(row).manual,events);
+        return [...fields,note].map(v=>String(v ?? ''));
+      });
+      exportWorker.postMessage({exportRows});
     }catch(error){finish(error.message);}
   }
   function render(){
@@ -308,7 +312,7 @@ function createConference({db,table,id,openDb,store,rows,info,brOf,statusOf,html
       const btn=root.querySelector('[data-cmd="export"]');
       btn.dataset.empty=String(!list.length);
       btn.disabled=btn.disabled || !list.length || !!exportWorker;
-      btn.onclick=()=>exportScans(list,status,byBR);
+      btn.onclick=()=>exportScans(records,byBR);
       const copy=root.querySelector('[data-cmd="copy-brs"]');
       const feedback=root.querySelector('.cf-copy-status');
       copy.disabled=busy || !ready || !list.length;
