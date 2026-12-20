@@ -3509,7 +3509,6 @@
 
   function renderLhCityCards(groups, statusMode = 'all') {
     if (!els.lhCityCards) return;
-    const max = groups[0]?.total || 1;
     els.lhCityCards.innerHTML = groups.map(item => {
       const filter = { city: item.city, bairro: item.bairro };
       const action = kind => html(JSON.stringify({ ...filter, kind }));
@@ -3522,8 +3521,7 @@
           <button type="button" ${target} title="${item.bairro ? 'Abrir BRs' : 'Ver bairros'}: ${name}">${name}</button>
           <button type="button" data-open="${action('all')}" title="Abrir lista de BRs">${number(item.total)}</button>
         </div>
-        <div class="lh-volume" aria-hidden="true"><i style="width:${item.received/max*100}%"></i><i style="width:${item.socLH/max*100}%"></i></div>
-        <div class="lh-card-stats">
+        <div class="lh-card-stats${statusMode === 'all' ? '' : ' single'}">
           ${statusMode !== 'soc-lh' ? metric('Hub_Received','Hub Received',item.received) : ''}
           ${statusMode !== 'received' ? metric('SOC_LHTransported','SOC LH',item.socLH) : ''}
         </div>
