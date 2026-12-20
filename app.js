@@ -2306,6 +2306,7 @@
       byAssigned: new Map(),
       byAssignedCity: new Map(),
       byAssignedPlace: new Map(),
+      byAssignedTxfNeighborhood: new Map(),
       byAssignedDriver: new Map(),
       byAssignedNoDriver: new Map(),
       byCityStatus: new Map(),
@@ -2341,7 +2342,17 @@
         stats.assigned += 1;
         bump(stats.byAssigned, cityBairro);
         bump(stats.byAssignedCity, city);
-        bump(stats.byAssignedPlace, lhPlace(row) || 'Sem cidade');
+        const place = lhPlace(row) || 'Sem cidade';
+        if (normalizeTextKey(place) === 'TEIXEIRA DE FREITAS') {
+          bump(stats.byAssignedPlace, 'Teixeira de Freitas');
+          const name = clean(lhNeighborhood(row)).replace(/\s+/g, ' ') || 'Sem bairro';
+          const key = normalizeTextKey(name);
+          const neighborhoods = stats.byAssignedTxfNeighborhood;
+          if (!neighborhoods.has(key)) neighborhoods.set(key, { name, count: 0 });
+          neighborhoods.get(key).count++;
+        } else {
+          bump(stats.byAssignedPlace, place);
+        }
         const driver = driverInfo(row);
         if (hasDriverAssignment(row)) {
           const driverKey = groupKey([driver.id || 'Sem ID', driver.name, driver.vehicleType || '-', driver.city || city]);
@@ -2749,9 +2760,12 @@
     const date = new Date(snapshot.date);
     const zone = { timeZone: 'America/Sao_Paulo' };
     const qty = count => `${number(count)} ${plural(count, 'BR', 'BRs')}`;
-    const places = [...stats.byAssignedPlace]
+    const rankedLines = entries => entries
       .sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b, 'pt-BR'))
       .map(([place, count]) => `• ${place}: ${qty(count)}`);
+    const places = rankedLines([...stats.byAssignedPlace]);
+    const neighborhoods = rankedLines(Array.from(stats.byAssignedTxfNeighborhood.values(),
+      ({name, count}) => [name, count]));
     const deliveredPct = snapshot.total ? ` (${snapshot.sla.toFixed(2).replace('.', ',')}% do total)` : '';
 
     return [
@@ -2767,6 +2781,7 @@
       '',
       '📍 HUB ATRIBUÍDO POR CIDADE OU DISTRITO',
       ...(places.length ? places : ['Nenhum pacote atribuído.']),
+      ...(neighborhoods.length ? ['', '🏘️ TEIXEIRA DE FREITAS — ATRIBUÍDOS POR BAIRRO', ...neighborhoods] : []),
       '',
       `✅ Delivered: ${qty(snapshot.delivered)}${deliveredPct}`,
       `⛔ On Hold: ${qty(snapshot.hold)}`
