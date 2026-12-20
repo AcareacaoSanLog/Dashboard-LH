@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=lh1217table">
+  <link rel="stylesheet" href="styles.css?v=lhgeo1">
 </head>
 <body class="offline-mode auth-checking auth-locked">
   <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
@@ -371,7 +371,19 @@
       </section>
 
       <section class="view" id="lh-table">
+        <div class="geo-strip">
+          <span id="geoState" role="status">Base de CEPs</span>
+          <button id="geoConnect" class="mini-button" hidden>Conectar Expectativa</button>
+          <button id="geoRefresh" class="mini-button" title="Atualizar referências geográficas" aria-label="Atualizar referências geográficas"><i data-lucide="refresh-cw"></i></button>
+          <span id="geoCoverage"></span>
+        </div>
         <section class="filter-bar lh-filter-bar">
+          <div class="filter-field"><label for="lhGeoMode">Referência</label>
+            <select id="lhGeoMode"><option value="">Todas</option><option value="review">Para revisar</option>
+              <option>80 m</option><option>160 m</option><option>CEP</option><option>CEP manual</option><option>Planilha</option>
+            </select>
+          </div>
+          <div class="filter-field"><label for="lhDistrict">Distrito</label><select id="lhDistrict"></select></div>
           <div class="filter-field lh-city-filter-field">
             <label>Cidade</label>
             <div id="lhCityFilter" class="city-multi-select"></div>
@@ -714,6 +726,17 @@
   <script src="supabase-config.js"></script>
   <script src="cep-map.js?v=cep-atualizado-2-0-20260702"></script>
   <script src="conferencia.js?v=lh1217excel"></script>
-  <script src="app.js?v=lh1217table"></script>
+  <dialog id="geoDialog">
+    <form id="geoForm">
+      <strong>Conectar à Expectativa</strong>
+      <label>E-mail<input id="geoEmail" type="email" required autocomplete="username"></label>
+      <label>Senha<input id="geoPass" type="password" required autocomplete="current-password"></label>
+      <span id="geoError" role="alert"></span>
+      <div class="geo-strip"><button class="mini-button" type="button" id="geoClose">Cancelar</button>
+        <button class="mini-button" id="geoSubmit" type="submit">Conectar</button></div>
+    </form>
+  </dialog>
+  <script src="lh-geo.js?v=lhgeo1"></script>
+  <script src="app.js?v=lhgeo1"></script>
 </body>
 </html>

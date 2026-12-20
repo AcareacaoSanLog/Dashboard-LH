@@ -53,6 +53,10 @@ async function rowsOf(file){
 function exportWorkbook(rows,sheetName='Bipagens'){
   const header=['BR','STATUS','CEP','CIDADE','BAIRRO','ID','DRIVER','TRATATIVA'];
   const widths=[22,22,13,24,26,16,32,110];
+  if(sheetName==='Tabela LH'){
+    header.splice(4,1,'DISTRITO','BAIRRO','REFERÊNCIA');
+    widths.splice(4,1,22,30,32);
+  }
   const sheet=XLSX.utils.aoa_to_sheet([header,...rows]);
   sheet['!cols']=widths.map(wch=>({wch}));
   sheet['!autofilter']={ref:sheet['!ref']};

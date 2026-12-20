@@ -1950,6 +1950,14 @@ tr.clickable:hover { background: var(--surface-2); }
   margin-bottom: 12px;
 }
 
+.geo-strip { display:flex; align-items:center; gap:10px; flex-wrap:wrap; color:#b9d4e7; font-size:13px; margin:8px 0; }
+#geoConnect[hidden] { display:none; }
+#geoCoverage { margin-left:auto; }
+#geoDialog { width:min(360px,92vw); padding:22px; background:#071d30; color:white; border:1px solid #275574; border-radius:8px; }
+#geoDialog::backdrop { background:#010913bb; }
+#geoForm, #geoForm label { display:grid; gap:10px; }
+#geoForm input { width:100%; padding:10px; background:#08131f; color:white; border:1px solid #275574; }
+#geoError { color:#ffaaaa; }
 .lh-filter-bar {
   display: flex;
   flex-wrap: wrap;

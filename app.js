@@ -483,15 +483,6 @@
     els.manualCepMessage.className = type ? `muted ${type}` : 'muted';
   }
 
-  function applyManualCepRegistryToRows() {
-    if (!state.rows.length) return;
-    state.rows.forEach(row => {
-      const entry = state.manualCepRegistry?.[cepOf(row)];
-      if (!entry) return;
-      if (entry.cidade) row.city = entry.cidade;
-      if (entry.bairro) row.bairro = entry.bairro;
-    });
-  }
 
   function renderManualCepRegistry() {
     const entries = manualCepEntries();
@@ -524,7 +515,6 @@
       updatedAt: new Date().toISOString()
     };
     persistManualCepRegistry();
-    applyManualCepRegistryToRows();
     if (els.manualCepInput) els.manualCepInput.value = '';
     if (els.manualCepCity) els.manualCepCity.value = '';
     if (els.manualCepBairro) els.manualCepBairro.value = '';
@@ -880,6 +870,7 @@
   }
 
   function clearSessionData() {
+    LhGeo.reset();
     saveSession++;
     cloudSavePending = false;
     window.clearTimeout(cloudSaveTimer);
@@ -991,6 +982,9 @@
     conference.start(session.user.id);
     if (appStarted && !state.rows.length && !cloudLoadInProgress) loadCloudState({ silent: true });
     startApp();
+    LhGeo.start(session.user.id, () => {
+      if (currentSession && state.rows.length && !importInProgress) renderAll();
+    });
   }
 
   async function handleAuthSubmit(event) {
@@ -1042,8 +1036,11 @@
         tracking: value(row, 'tracking'),
         status: statusOf(row),
         cep: cepOf(row),
-        city: value(row, 'city'),
-        bairro: value(row, 'bairro'),
+        city: raw(row, 'city'),
+        bairro: raw(row, 'bairro'),
+        geoVersion: 1,
+        geo160: locationOf(row).geo160,
+        geo80: locationOf(row).geo80,
         driverId: value(row, 'driverId'),
         driver: value(row, 'driver'),
         __file: row.__file || '',
@@ -1273,7 +1270,6 @@
     state.manualCepRegistry = mergeManualCepRegistries(payload.manualCepRegistry || {}, state.manualCepRegistry || {});
     persistManualCepRegistry();
     if (options.applyToRows && state.rows.length) {
-      applyManualCepRegistryToRows();
       applyDamageRegistryToRows();
       applyTreatmentRegistryToRows();
     }
@@ -1326,7 +1322,6 @@
     state.routeSelectionTouched = false;
     applyHistoryFromCloud(payload?.history);
     ensureRowIds();
-    applyManualCepRegistryToRows();
     applyDamageRegistryToRows();
     applyTreatmentRegistryToRows();
     clearFilters();
@@ -1705,6 +1700,10 @@
 
   function findColumn(keys, type, hints) {
     const normalized = keys.map(key => ({ key, low: low(key) }));
+    if (type === 'cep') {
+      const postal = normalized.find(item => item.low === 'postal code');
+      if (postal) return postal.key;
+    }
     if (type === 'tracking') {
       const slsColumn = normalized.find(item => item.low.includes('sls') && item.low.includes('tracking'));
       if (slsColumn) return slsColumn.key;
@@ -2123,21 +2122,24 @@
   }
 
   function cepOf(row) {
-    const digits = clean(raw(row, 'cep')).replace(/\D/g, '');
+    let digits = clean(raw(row, 'cep')).replace(/\D/g, '');
+    if (!digits || /^0+$/.test(digits)) digits = clean(row['Zipcode Name']).replace(/\D/g, '');
     return digits ? digits.padStart(8, '0').slice(-8) : '';
   }
 
+  function locationOf(row) {
+    const cep = cepOf(row);
+    return LhGeo.locate(row, cep, raw(row, 'city'), raw(row, 'bairro'), state.manualCepRegistry?.[cep]);
+  }
+
+  function geoCells(row) {
+    const loc = locationOf(row);
+    return [loc.city, loc.district || '–', loc.neighborhood || '–', loc.origin]
+      .map(v => '<td>' + html(v) + '</td>').join('');
+  }
+
   function value(row, type) {
-    if (type === 'city' || type === 'bairro') {
-      const cep = cepOf(row);
-      const mapped = cepEntry(cep) || {};
-      const fallback = type === 'city' ? 'Sem cidade' : 'Sem bairro';
-      const mappedValue = mapped[type === 'city' ? 'cidade' : 'bairro'] || '';
-      const rawValue = raw(row, type);
-      if (state.manualCepRegistry?.[cep] && mappedValue) return mappedValue;
-      if (rawValue && rawValue !== fallback) return rawValue;
-      return mappedValue || rawValue || fallback;
-    }
+    if (type === 'city' || type === 'bairro' || type === 'district') return locationOf(row)[type];
     if (type === 'driver') return driverInfo(row).name;
     if (type === 'driverId') return driverInfo(row).id || 'Sem ID';
     const fallbacks = {
@@ -2183,6 +2185,7 @@
   }
 
   function filteredRows(filter) {
+    if (filter?.fromLh) return filteredLhRows(state.lhTable).filter(row => rowMatches(row, filter));
     return state.rows.filter(row => globalFilterMatches(row) && rowMatches(row, filter));
   }
 
@@ -3253,6 +3256,8 @@
     const selectedSet = new Set(options.cities || []);
     const selectedBairroSet = new Set(options.bairros || []);
     return state.rows.filter(row => lhStatusMatches(statusOf(row), statusMode)
+      && (!options.district || options.district === (locationOf(row).district || 'Sem distrito identificado'))
+      && (!options.mode || (options.mode === 'review' ? locationOf(row).review : locationOf(row).origin === options.mode))
       && (!selectedSet.size || selectedSet.has(value(row, 'city')))
       && (!selectedBairroSet.size || selectedBairroSet.has(value(row, 'bairro'))));
   }
@@ -3427,7 +3432,7 @@
   }
 
   function shouldShowLhBairroFilter(selectedCityList) {
-    return selectedCityList.length === 1 && isTeixeiraCity(selectedCityList[0]);
+    return selectedCityList.length === 1;
   }
 
   function lhBairroOptionsFor(statusMode, selectedCityList) {
@@ -3595,7 +3600,18 @@
       state.lhTable.bairro = '';
       if (els.lhBairroFilter) els.lhBairroFilter.innerHTML = '';
     }
-    const rows = filteredLhRows({ status: statusMode, cities: selectedCityList, bairros: selectedBairroList });
+    const districtSelect = document.getElementById('lhDistrict');
+    const districts = [...new Set(filteredLhRows({status:statusMode, cities:selectedCityList})
+      .map(row => locationOf(row).district || 'Sem distrito identificado'))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    fillSelect(districtSelect, [['','Todos']], districts.map(d=>[d,d]), state.lhTable.district);
+    state.lhTable.district = districtSelect.value;
+    document.getElementById('lhGeoMode').value = state.lhTable.mode || '';
+    const rows = filteredLhRows(state.lhTable);
+    const locations = rows.map(locationOf);
+    document.getElementById('geoCoverage').textContent = number(rows.length) + (rows.length === 1 ? ' BR · ' : ' BRs · ') +
+      number(locations.filter(l => l.district).length) + ' com distrito · ' +
+      number(locations.filter(l => l.neighborhood).length) + ' com bairro · ' +
+      number(locations.filter(l => l.review).length) + ' para revisar';
     const groups = statusCityGroups(rows);
     const cardGroups = lhLocationGroups(rows, showBairroFilter ? 'bairro' : 'city');
     els.lhExportBtn.disabled = !rows.length || !!lhExportWorker;
@@ -4355,6 +4371,7 @@
   }
 
   async function handleFiles(files) {
+    LhGeo.refresh();
     if (!files || !files.length) return;
     if (importInProgress) {
       setCloudStatus('Importação: aguarde o arquivo atual terminar antes de iniciar outra importação.', 'warn');
@@ -4418,7 +4435,6 @@
       state.columns = { ...state.detectedColumns };
       setCloudStatus(`Importação: aplicando tratativas salvas ${CLOUD_STATE_ENABLED ? 'na nuvem' : 'localmente'}...`, 'warn');
       await syncProtectedDataFromCloud({ silent: true, applyToRows: false });
-      applyManualCepRegistryToRows();
       applyDamageRegistryToRows();
       applyTreatmentRegistryToRows();
 
@@ -4574,18 +4590,17 @@
         <td>${html(value(row, 'tracking'))}</td>
         <td>${statusPill(displayStatusOf(row))}</td>
         <td>${html(cepOf(row))}</td>
-        <td>${html(value(row, 'city'))}</td>
-        <td>${html(value(row, 'bairro'))}</td>
+        ${geoCells(row)}
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
         <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row))}</td>
       </tr>
     `;
-    }).join('') || `<tr><td colspan="8">Nada encontrado com os filtros atuais.</td></tr>`;
+    }).join('') || `<tr><td colspan="10">Nada encontrado com os filtros atuais.</td></tr>`;
   }
 
   function renderModalHeader() {
-      els.modalHeader.innerHTML = '<th>Tracking</th><th>Status</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Driver ID</th><th>Driver</th><th>Tratativa</th>';
+      els.modalHeader.innerHTML = '<th>Tracking</th><th>Status</th><th>CEP</th><th>Cidade</th><th>Distrito</th><th>Bairro</th><th>Referência</th><th>Driver ID</th><th>Driver</th><th>Tratativa</th>';
   }
 
   function isReceivedActionModal() {
@@ -4602,8 +4617,7 @@
         <td>${html(value(row, 'tracking'))}</td>
         <td>${statusPill(statusOf(row))}</td>
         <td>${html(cepOf(row))}</td>
-        <td>${html(value(row, 'city'))}</td>
-        <td>${html(value(row, 'bairro'))}</td>
+        ${geoCells(row)}
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
         <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row, 'Avaria registrada'))}</td>
@@ -4626,8 +4640,7 @@
           </select>
         </td>
         <td>${html(cepOf(row))}</td>
-        <td>${html(value(row, 'city'))}</td>
-        <td>${html(value(row, 'bairro'))}</td>
+        ${geoCells(row)}
         <td>${html(value(row, 'driverId'))}</td>
         <td>${html(value(row, 'driver'))}</td>
         <td class="cf-note">${conference.treatmentHtml(brOf(row))}<textarea class="treatment-input" aria-label="Tratativa manual" data-treatment-row="${html(row.__txfRowId || '')}" rows="2" placeholder="Tratativa manual">${html(latestTreatmentOf(row, ''))}</textarea>
@@ -4689,6 +4702,7 @@
       cepOf(row),
       value(row, 'city'),
       value(row, 'bairro'),
+      locationOf(row).origin,
       value(row, 'driverId'),
       value(row, 'driver'),
       combinedTreatment(row, ''),
@@ -4745,7 +4759,7 @@
       if (error) alert('Não foi possível exportar a Tabela LH. ' + error);
     }
     try {
-      lhExportWorker = new Worker('bipagem-worker.js?v=lh1217table');
+      lhExportWorker = new Worker('bipagem-worker.js?v=lhgeo1');
       lhExportWorker.onerror = () => finish('Confira a conexão e tente novamente.');
       lhExportWorker.onmessage = ({data}) => {
         if (data.error) return finish(data.error);
@@ -4757,7 +4771,13 @@
           setTimeout(() => URL.revokeObjectURL(link.href), 30000);
         } finally { finish(); }
       };
-      lhExportWorker.postMessage({exportRows: rows.map(packageReportRow), sheetName: 'Tabela LH'});
+      const exportRows = rows.map(row => {
+        const fields = packageReportRow(row);
+        const loc = locationOf(row);
+        fields.splice(4, 1, loc.district, loc.neighborhood, loc.origin);
+        return fields;
+      });
+      lhExportWorker.postMessage({exportRows, sheetName: 'Tabela LH'});
     } catch (error) { finish(error.message); }
   }
 
@@ -4887,6 +4907,7 @@
       const openButton = event.target.closest('[data-open]');
       if (openButton) {
         const filter = JSON.parse(openButton.dataset.open);
+        if (openButton.closest('#lh-table')) filter.fromLh = true;
         if (filter.tracking) {
           const tracking = filter.tracking;
           state.currentFilter = { ...filter, kind: filter.kind || 'all' };
@@ -5017,6 +5038,12 @@
     });
     els.routeClearBtn.addEventListener('click', () => setRouteCities([]));
     els.lhExportBtn.addEventListener('click', exportLhTable);
+    for (const [id, key] of [['lhDistrict','district'],['lhGeoMode','mode']]) {
+      document.getElementById(id).addEventListener('change', event => {
+        state.lhTable[key] = event.target.value;
+        renderLhTable();
+      });
+    }
     els.lhStatusFilter?.addEventListener('change', () => {
       state.lhTable.status = els.lhStatusFilter.value || 'all';
       renderLhTable();
