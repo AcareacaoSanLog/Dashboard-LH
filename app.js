@@ -37,6 +37,7 @@
   const LOCAL_DB_STORE = 'state';
 
   const state = {
+    sourceRows: [],
     rows: [],
     columns: {},
     detectedColumns: {},
@@ -616,6 +617,10 @@
     const fullStats = statsOverride || summarizeRows(state.rows);
     if (!fullStats.total) return;
     const snapshot = createSnapshot(fullStats);
+    // Historical row totals cannot be used as a baseline for distinct BRs.
+    const {total, delivered, delivering, received, assigned, socLH, hold} = fullStats;
+    snapshot.managerUnique = {total, delivered, delivering, received, assigned, socLH, hold,
+      pending: total - delivered, sla: percentNumber(delivered, total)};
     state.history = [snapshot].concat(state.history.filter(item => item.id !== snapshot.id)).slice(0, HISTORY_LIMIT);
     persistHistory();
     state.stats = fullStats;
@@ -877,7 +882,9 @@
     window.clearTimeout(managerRefreshTimer);
     managerRefreshTimer = null;
     cloudSaveTimer = null;
+    state.sourceRows = [];
     state.rows = [];
+    geoSources = new WeakMap();
     state.columns = {};
     state.detectedColumns = {};
     state.headers = [];
@@ -1029,18 +1036,19 @@
   }
 
   function normalizedCloudRows() {
-    return state.rows.map(row => {
+    return state.sourceRows.map(row => {
       const key = trackingKey(value(row, 'tracking'));
       const treatmentRecord = key ? state.treatmentRegistry[key] : null;
+      const loc = sourceLocation(row);
       return {
         tracking: value(row, 'tracking'),
         status: statusOf(row),
-        cep: cepOf(row),
+        cep: sourceCep(row),
         city: raw(row, 'city'),
         bairro: raw(row, 'bairro'),
         geoVersion: 1,
-        geo160: locationOf(row).geo160,
-        geo80: locationOf(row).geo80,
+        geo160: loc.geo160,
+        geo80: loc.geo80,
         driverId: value(row, 'driverId'),
         driver: value(row, 'driver'),
         __file: row.__file || '',
@@ -1075,13 +1083,13 @@
       const statusAction = latestStatusActionOf(row);
       const statusOverride = row.__txfStatusOverride || '';
       if (treatment || statusAction || statusOverride) {
-        registry[key] = {
+        registry[key] = mergeTreatmentRecords(registry[key], {
           tracking: key,
           treatment,
           statusAction,
           statusOverride,
           updatedAt: row.__txfTreatmentUpdatedAt || ''
-        };
+        });
       }
       return registry;
     }, {});
@@ -1291,7 +1299,7 @@
 
   function applyCloudRows(payload) {
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
-    state.rows = rows;
+    state.sourceRows = rows;
     state.headers = ['tracking', 'status', 'cep', 'city', 'bairro', 'driverId', 'driver'];
     state.detectedColumns = {
       tracking: 'tracking',
@@ -1576,7 +1584,7 @@
   }
 
   function ensureRowIds() {
-    state.rows.forEach((row, index) => {
+    state.sourceRows.forEach((row, index) => {
       if (!row.__txfRowId) row.__txfRowId = `txf-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`;
     });
   }
@@ -1613,7 +1621,7 @@
   }
 
   function applyDamageRegistryToRows() {
-    state.rows.forEach(row => {
+    state.sourceRows.forEach(row => {
       const registryItem = state.damageRegistry[trackingKey(value(row, 'tracking'))];
       if (!registryItem) return;
       row.__txfDamage = '1';
@@ -1655,12 +1663,14 @@
 
   function captureTreatmentRegistryFromRows() {
     state.rows.forEach(row => {
+      const record = treatmentRecordForRow(row);
+      if (record && registryDateMs(record.updatedAt) >= registryDateMs(row.__txfTreatmentUpdatedAt)) return;
       if (row.__txfTratativa || row.__txfStatusAction || row.__txfStatusOverride) rememberTreatment(row);
     });
   }
 
   function applyTreatmentRegistryToRows() {
-    state.rows.forEach(row => {
+    state.sourceRows.forEach(row => {
       const registryItem = state.treatmentRegistry[trackingKey(value(row, 'tracking'))];
       if (!registryItem) return;
       const rowTreatmentMs = registryDateMs(row.__txfTreatmentUpdatedAt);
@@ -1733,13 +1743,13 @@
   }
 
   function columnCompleteness(type) {
-    if (!state.rows.length) return 0;
-    return state.rows.filter(row => clean(value(row, type))).length;
+    if (!state.sourceRows.length) return 0;
+    return state.sourceRows.filter(row => clean(value(row, type))).length;
   }
 
   function columnIssues() {
     const missing = requiredColumns.filter(type => !state.columns[type]);
-    const lowCoverage = requiredColumns.filter(type => state.columns[type] && columnCompleteness(type) < Math.max(1, state.rows.length * .65));
+    const lowCoverage = requiredColumns.filter(type => state.columns[type] && columnCompleteness(type) < Math.max(1, state.sourceRows.length * .65));
     return { missing, lowCoverage };
   }
 
@@ -1750,21 +1760,22 @@
       const cep = cepOf(row);
       return cep && !cepEntry(cep) && (!raw(row, 'city') || !raw(row, 'bairro'));
     }).length;
-    const missingTracking = state.rows.filter(row => !raw(row, 'tracking')).length;
+    const missingTracking = state.sourceRows.filter(row => !packageKey(row)).length;
     const missingDriver = state.rows.filter(row => value(row, 'driver') === 'Sem driver').length;
     return { total, missingCep, unmappedCep, missingTracking, missingDriver };
   }
 
   function collectIssues() {
-    if (!state.rows.length) {
+    if (!state.sourceRows.length) {
       state.issues = [];
       return state.issues;
     }
     const issues = [];
     const trackingCounts = new Map();
-    state.rows.forEach(row => {
-      const tracking = value(row, 'tracking');
-      if (tracking && tracking !== 'Sem tracking') bump(trackingCounts, tracking);
+    state.sourceRows.forEach(row => {
+      const key = packageKey(row);
+      if (key) bump(trackingCounts, key);
+      else issues.push({ type: 'Tracking vazio', title: 'Sem tracking', detail: `Arquivo: ${row.__file || ''}`, filter: null });
     });
 
     const missingColumns = requiredColumns.filter(type => !state.columns[type]);
@@ -1784,11 +1795,9 @@
       const city = value(row, 'city');
       const driver = value(row, 'driver');
 
-      if (!raw(row, 'tracking')) {
-        issues.push({ type: 'Tracking vazio', title: tracking, detail: `Arquivo: ${row.__file || ''}`, filter: null });
-      }
-      if (trackingCounts.get(tracking) > 1) {
-        issues.push({ type: 'Tracking duplicado', title: tracking, detail: `${trackingCounts.get(tracking)} ocorrências encontradas`, filter: { tracking } });
+      const occurrences = trackingCounts.get(packageKey(row));
+      if (occurrences > 1) {
+        issues.push({ type: 'Tracking duplicado', title: tracking, detail: `${occurrences} ocorrências encontradas`, filter: { tracking } });
       }
       if (!cep) {
         issues.push({ type: 'CEP vazio', title: tracking, detail: `${status} | ${driver}`, filter: { tracking } });
@@ -1820,7 +1829,7 @@
       return acc;
     }, {});
     els.qualityBadge.textContent = issues.length;
-    els.qualityBadge.classList.toggle('hidden', !state.rows.length);
+    els.qualityBadge.classList.toggle('hidden', !state.sourceRows.length);
     els.qualityOverview.innerHTML = [
       ['Problemas', issues.length],
       ['Tracking duplicado', counts['Tracking duplicado'] || 0],
@@ -1842,9 +1851,9 @@
     const issues = columnIssues();
     const issueCount = issues.missing.length + issues.lowCoverage.length;
     els.columnBadge.textContent = issueCount;
-    els.columnBadge.classList.toggle('hidden', !state.rows.length || issueCount === 0);
+    els.columnBadge.classList.toggle('hidden', !state.sourceRows.length || issueCount === 0);
 
-    if (!state.rows.length) {
+    if (!state.sourceRows.length) {
       els.columnMapper.innerHTML = '<p class="muted">Importe uma planilha para revisar as colunas.</p>';
       els.columnQuality.innerHTML = '';
       els.previewRows.innerHTML = '<tr><td colspan="7">Aguardando importação.</td></tr>';
@@ -1879,7 +1888,7 @@
 
     const qs = qualityStats();
     els.columnQuality.innerHTML = [
-      ['Registros', qs.total],
+      ['BRs únicas', qs.total],
       ['Sem tracking', qs.missingTracking],
       ['Sem CEP', qs.missingCep],
       ['CEP sem mapa', qs.unmappedCep],
@@ -2121,14 +2130,23 @@
     return Boolean(info.id || (info.name && info.name !== 'Sem driver'));
   }
 
+  let geoSources = new WeakMap();
   function cepOf(row) {
+    return sourceCep(geoSources.get(row) || row);
+  }
+
+  function sourceCep(row) {
     let digits = clean(raw(row, 'cep')).replace(/\D/g, '');
     if (!digits || /^0+$/.test(digits)) digits = clean(row['Zipcode Name']).replace(/\D/g, '');
     return digits ? digits.padStart(8, '0').slice(-8) : '';
   }
 
   function locationOf(row) {
-    const cep = cepOf(row);
+    return sourceLocation(geoSources.get(row) || row);
+  }
+
+  function sourceLocation(row) {
+    const cep = sourceCep(row);
     return LhGeo.locate(row, cep, raw(row, 'city'), raw(row, 'bairro'), state.manualCepRegistry?.[cep]);
   }
 
@@ -2257,7 +2275,7 @@
   }
 
   function rowsByRegion(region) {
-    return state.rows.filter(row => statusOf(row) !== 'Delivered' && regionOf(value(row, 'city')) === region);
+    return visibleRows().filter(row => statusOf(row) !== 'Delivered' && regionOf(value(row, 'city')) === region);
   }
 
   function statusPill(status) {
@@ -2270,7 +2288,8 @@
   }
 
   function summarize() {
-    return summarizeRows(visibleRows());
+    state.stats = summarizeRows(visibleRows());
+    return state.stats;
   }
 
   function summarizeRows(sourceRows) {
@@ -2286,6 +2305,7 @@
       byReceived: new Map(),
       byAssigned: new Map(),
       byAssignedCity: new Map(),
+      byAssignedPlace: new Map(),
       byAssignedDriver: new Map(),
       byAssignedNoDriver: new Map(),
       byCityStatus: new Map(),
@@ -2321,6 +2341,7 @@
         stats.assigned += 1;
         bump(stats.byAssigned, cityBairro);
         bump(stats.byAssignedCity, city);
+        bump(stats.byAssignedPlace, lhPlace(row) || 'Sem cidade');
         const driver = driverInfo(row);
         if (hasDriverAssignment(row)) {
           const driverKey = groupKey([driver.id || 'Sem ID', driver.name, driver.vehicleType || '-', driver.city || city]);
@@ -2363,7 +2384,6 @@
       bucket.total += 1;
     });
 
-    state.stats = stats;
     return stats;
   }
 
@@ -2588,12 +2608,62 @@
     return { label: 'Prioridade baixa', className: 'low' };
   }
 
-  function renderManager(stats) {
+  // Imported files have no reliable event timestamp. Resolve conflicts before
+  // applying filters; equal stages use the last occurrence in the import.
+  const packageStage = new Map([
+    ['SOC_LHTransported', 1], ['Hub_Received', 2], ['Return_Hub_Received', 2],
+    ['Hub_Assigning', 3], ['Hub_Assigned', 4], ['Delivering', 5],
+    ['OnHold', 6], ['Delivered', 7]
+  ]);
+
+  function packageKey(row) {
+    const key = trackingKey(raw(row, 'tracking'));
+    return key === 'SEM TRACKING' ? '' : key;
+  }
+
+  // Do not combine coordinates or neighborhoods from conflicting addresses.
+  function preferLocation(winner, other) {
+    const a = sourceLocation(winner);
+    const b = sourceLocation(other);
+    if (a.city === 'Sem cidade' && b.city !== 'Sem cidade') return other;
+    if (a.city !== b.city || (a.district && a.district !== b.district)) return winner;
+    const cep = sourceCep(winner);
+    if (cep && cep !== sourceCep(other)) return winner;
+    if (!a.neighborhood && b.neighborhood && !b.review) return other;
+    if (!a.district && !a.neighborhood && b.district) return other;
+    if (!cep && sourceCep(other) && a.neighborhood === b.neighborhood) return other;
+    return winner;
+  }
+
+  // All views use these original row references. The full input remains available
+  // for remapping, quality diagnostics and cloud persistence.
+  function rebuildPackages() {
+    const selected = new Map();
+    geoSources = new WeakMap();
+    for (const row of state.sourceRows) {
+      const key = packageKey(row);
+      if (!key) continue;
+      const previous = selected.get(key);
+      if (!previous) {
+        selected.set(key, row);
+        continue;
+      }
+      const replace = (packageStage.get(statusOf(row)) || 0) >= (packageStage.get(statusOf(previous)) || 0);
+      const winner = replace ? row : previous;
+      const priorGeo = geoSources.get(previous) || previous;
+      const location = replace ? preferLocation(row, priorGeo) : preferLocation(priorGeo, row);
+      if (location !== winner) geoSources.set(winner, location);
+      selected.set(key, winner);
+    }
+    state.rows = Array.from(selected.values());
+  }
+
+  function renderManager(stats = summarizeRows(visibleRows())) {
     const snapshot = createSnapshot(stats);
-    const previous = previousSnapshot();
+    const previous = previousSnapshot()?.managerUnique;
     const actionItems = buildActionItems(stats, snapshot);
     state.actionPlanText = actionItems.map((item, index) => `${index + 1}. ${item.title} - ${item.detail}`).join('\n');
-    state.managerText = buildManagerText(snapshot, previous, actionItems, stats);
+    state.managerText = buildManagerText(snapshot, stats);
 
     els.managerSummary.value = state.managerText;
     renderComparison(snapshot, previous);
@@ -2606,24 +2676,18 @@
     `).join('') : '<div class="action-item"><b class="action-index">OK</b><span><strong>Sem plano crítico</strong><span>Importe os dados para gerar prioridades.</span></span><b class="severity good">OK</b></div>';
   }
 
-  function refreshManagerSummaryNow(options = {}) {
+  function refreshManagerSummaryNow() {
     applyTreatmentRegistryToRows();
     if (!state.rows.length || !els.managerSummary) return;
-    const stats = options.recalculateStats ? summarize() : (state.stats || summarize());
-    const snapshot = createSnapshot(stats);
-    const previous = previousSnapshot();
-    const actionItems = buildActionItems(stats, snapshot);
-    state.actionPlanText = actionItems.map((item, index) => `${index + 1}. ${item.title} - ${item.detail}`).join('\n');
-    state.managerText = buildManagerText(snapshot, previous, actionItems, stats);
-    els.managerSummary.value = state.managerText;
+    renderManager();
   }
 
-  function scheduleManagerSummaryRefresh(delay = 180, options = {}) {
+  function scheduleManagerSummaryRefresh(delay = 180) {
     if (!state.rows.length) return;
     window.clearTimeout(managerRefreshTimer);
     managerRefreshTimer = window.setTimeout(() => {
       managerRefreshTimer = null;
-      refreshManagerSummaryNow(options);
+      refreshManagerSummaryNow();
     }, delay);
   }
 
@@ -2681,116 +2745,32 @@
     return items.slice(0, 6);
   }
 
-  function buildManagerText(snapshot, previous, actionItems, stats) {
-    const rows = visibleRows();
-    const receivedGroups = managerReceivedGroups(rows);
-    const assignedGroups = managerAssignedGroups(rows);
-    const onHoldGroups = managerOnHoldDriverGroups(rows);
-    const damageGroups = managerDamageStatusGroups(rows);
-    const damageTotal = rows.filter(row => isDamageRow(row)).length;
+  function buildManagerText(snapshot, stats) {
+    const date = new Date(snapshot.date);
+    const zone = { timeZone: 'America/Sao_Paulo' };
+    const qty = count => `${number(count)} ${plural(count, 'BR', 'BRs')}`;
+    const places = [...stats.byAssignedPlace]
+      .sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b, 'pt-BR'))
+      .map(([place, count]) => `• ${place}: ${qty(count)}`);
     const deliveredPct = snapshot.total ? ` (${snapshot.sla.toFixed(2).replace('.', ',')}% do total)` : '';
 
-    const receivedText = receivedGroups.length
-      ? receivedGroups.map((item, index) => `${index + 1}. ${item.city} / ${item.bairro} — ${number(item.qty)} ${plural(item.qty, 'BR', 'BRs')} | Tratativa: ${item.treatment}`).join('\n')
-      : 'Sem BR em Hub Received no momento.';
-
-    const assignedText = assignedGroups.length
-      ? assignedGroups.map((item, index) => `${index + 1}. ${item.city} / ${item.bairro} — ${number(item.qty)} ${plural(item.qty, 'BR', 'BRs')}`).join('\n')
-      : 'Sem BR em Hub Assigned no momento.';
-
-    const onHoldText = onHoldGroups.length
-      ? onHoldGroups.map((item, index) => `${index + 1}. ${item.driver} — ${number(item.qty)} ${plural(item.qty, 'BR', 'BRs')}`).join('\n')
-      : 'Sem BR em OnHold no momento.';
-
-    const damageText = damageGroups.length
-      ? damageGroups.map((item, index) => `${index + 1}. ${item.status} — ${number(item.qty)} ${plural(item.qty, 'BR', 'BRs')} | Tratativa: ${item.treatment}`).join('\n')
-      : 'Sem avarias registradas no momento.';
-
-    const managerDate = new Date(snapshot.date);
-    const managerDateText = managerDate.toLocaleDateString('pt-BR');
-    const managerTimeText = managerDate.toLocaleTimeString('pt-BR');
-
     return [
-      `📊 EXPECTATIVA DO DIA — ${managerDateText}`,
-      `🕒 Atualizado às ${managerTimeText}`,
+      `📊 EXPECTATIVA DO DIA — ${date.toLocaleDateString('pt-BR', zone)}`,
+      `🕒 Atualizado às ${date.toLocaleTimeString('pt-BR', zone)}`,
       '',
-      '🎯 INDICADORES DE META',
-      `✅ Delivered: ${number(snapshot.delivered)}${deliveredPct}`,
-      `🚚 SOC LH: ${number(snapshot.socLH)} ${plural(snapshot.socLH, 'BR', 'BRs')}`,
-      `⚠️ Avarias: ${number(damageTotal)} ${plural(damageTotal, 'BR', 'BRs')}`,
+      '🎯 INDICADORES OPERACIONAIS',
+      `🚚 SOC LH: ${qty(snapshot.socLH)}`,
+      `⚠️ Avarias: ${qty(stats.damage)}`,
+      `🛵 Delivering (em rota): ${qty(snapshot.delivering)}`,
+      `🧭 Hub Atribuído: ${qty(snapshot.assigned)}`,
+      `📦 Hub Received: ${qty(snapshot.received)}`,
       '',
-      '📦 HUB RECEIVED — CIDADE/BAIRRO, QTD E TRATATIVA',
-      receivedText,
+      '📍 HUB ATRIBUÍDO POR CIDADE OU DISTRITO',
+      ...(places.length ? places : ['Nenhum pacote atribuído.']),
       '',
-      '🧭 HUB ASSIGNED — CIDADE/BAIRRO E QTD',
-      assignedText,
-      '',
-      '⛔ ONHOLD — POR ENTREGADOR',
-      onHoldText,
-      '',
-      '🛠️ AVARIAS — STATUS ATUAL E TRATATIVA',
-      damageText
+      `✅ Delivered: ${qty(snapshot.delivered)}${deliveredPct}`,
+      `⛔ On Hold: ${qty(snapshot.hold)}`
     ].join('\n');
-  }
-
-  function managerReceivedGroups(rows) {
-    const groups = new Map();
-    rows.filter(row => isReceived(statusOf(row))).forEach(row => {
-      const city = value(row, 'city');
-      const bairro = value(row, 'bairro');
-      const key = groupKey([city, bairro]);
-      if (!groups.has(key)) groups.set(key, { city, bairro, qty: 0, treatments: new Map() });
-      const data = groups.get(key);
-      data.qty += 1;
-      const treatment = clean(treatmentOrActionOf(row, 'Sem tratativa registrada'));
-      data.treatments.set(treatment, (data.treatments.get(treatment) || 0) + 1);
-    });
-    return Array.from(groups.values())
-      .map(item => ({ ...item, treatment: formatGroupTreatments(item.treatments) }))
-      .sort((a, b) => b.qty - a.qty || a.city.localeCompare(b.city, 'pt-BR') || a.bairro.localeCompare(b.bairro, 'pt-BR'));
-  }
-
-  function managerAssignedGroups(rows) {
-    const groups = new Map();
-    rows.filter(row => isAssigned(statusOf(row))).forEach(row => {
-      const city = value(row, 'city');
-      const bairro = value(row, 'bairro');
-      const key = groupKey([city, bairro]);
-      if (!groups.has(key)) groups.set(key, { city, bairro, qty: 0 });
-      groups.get(key).qty += 1;
-    });
-    return Array.from(groups.values())
-      .sort((a, b) => b.qty - a.qty || a.city.localeCompare(b.city, 'pt-BR') || a.bairro.localeCompare(b.bairro, 'pt-BR'));
-  }
-
-  function managerOnHoldDriverGroups(rows) {
-    const groups = new Map();
-    rows.filter(row => statusOf(row) === 'OnHold').forEach(row => {
-      const driver = driverInfo(row);
-      const label = driver.id
-        ? `${driver.id} - ${driver.name || 'Sem nome'}`
-        : (driver.name || value(row, 'driver') || 'Sem entregador');
-      const key = low(label);
-      if (!groups.has(key)) groups.set(key, { driver: label, qty: 0 });
-      groups.get(key).qty += 1;
-    });
-    return Array.from(groups.values())
-      .sort((a, b) => b.qty - a.qty || a.driver.localeCompare(b.driver, 'pt-BR'));
-  }
-
-
-  function managerDamageStatusGroups(rows) {
-    const groups = new Map();
-    rows.filter(row => isDamageRow(row)).forEach(row => {
-      const status = statusOf(row);
-      const statusLabel = statusConfig[status]?.label || status || 'Sem status';
-      const treatment = clean(treatmentOrActionOf(row, 'Avaria registrada'));
-      const key = groupKey([statusLabel, treatment]);
-      if (!groups.has(key)) groups.set(key, { status: statusLabel, treatment, qty: 0 });
-      groups.get(key).qty += 1;
-    });
-    return Array.from(groups.values())
-      .sort((a, b) => b.qty - a.qty || a.status.localeCompare(b.status, 'pt-BR') || a.treatment.localeCompare(b.treatment, 'pt-BR'));
   }
 
   function renderComparison(snapshot, previous) {
@@ -2831,19 +2811,25 @@
     ];
   }
 
-  function renderHistoryInsights() {
-    if (!state.history.length) {
+  function uniqueHistory() {
+    return state.history.filter(item => item.managerUnique).map(item => ({
+      ...item, ...item.managerUnique, delivering: item.managerUnique.delivering
+    }));
+  }
+
+  function renderHistoryInsights(history) {
+    if (!history.length) {
       els.historyEvolution.innerHTML = '<p class="muted">Salve ao menos uma importação para acompanhar evolução.</p>';
       els.historyCityChanges.innerHTML = '<p class="muted">Com duas importações, o painel mostra cidades que melhoraram ou pioraram.</p>';
       return;
     }
 
-    const timeline = state.history.slice(0, 8).reverse();
+    const timeline = history.slice(0, 8).reverse();
     els.historyEvolution.innerHTML = criticalMetrics().map(metric => {
       const values = timeline.map(item => Number(item[metric.key] || 0));
       const max = Math.max(...values, 1);
-      const latest = Number(state.history[0]?.[metric.key] || 0);
-      const previous = state.history[1] ? Number(state.history[1][metric.key] || 0) : null;
+      const latest = Number(history[0]?.[metric.key] || 0);
+      const previous = history[1] ? Number(history[1][metric.key] || 0) : null;
       const delta = previous === null ? null : latest - previous;
       const tone = delta === null || delta === 0 ? 'flat' : delta < 0 ? 'up' : 'down';
       return `
@@ -2860,7 +2846,8 @@
       `;
     }).join('');
 
-    renderCityChanges(state.history[0], state.history[1]);
+    const cities = history.filter(item => item.delivering != null);
+    renderCityChanges(cities[0], cities[1]);
   }
 
   function cityCriticalMap(snapshot) {
@@ -2926,12 +2913,14 @@
   }
 
   function renderHistory() {
-    renderHistoryInsights();
+    const history = uniqueHistory();
+    renderHistoryInsights(history);
     if (!state.history.length) {
       els.historyList.innerHTML = '<div class="history-item"><strong>Nenhuma importação salva</strong><span>Aplique o mapeamento de colunas para salvar o primeiro histórico.</span></div>';
       return;
     }
-    els.historyList.innerHTML = state.history.map(item => `
+    const legacy = state.history.length - history.length;
+    els.historyList.innerHTML = (legacy ? `<p class="muted">Importações anteriores sem contagem por BR, fora do comparativo e da exportação: ${number(legacy)}.</p>` : '') + history.map(item => `
       <div class="history-item">
         <span><strong>${new Date(item.date).toLocaleString('pt-BR')}</strong><span>${html(item.files.join(', ') || 'sem nome')}</span></span>
         <span class="history-stat"><b>${number(item.total)}</b><small>Total</small></span>
@@ -3280,11 +3269,11 @@
     return 'Todos';
   }
 
-  function filteredLhRows(options = {}) {
+  function filteredLhRows(options = {}, source = state.rows) {
     const statusMode = options.status || 'all';
     const selectedSet = new Set(options.cities || []);
     const selectedBairroSet = new Set(options.bairros || []);
-    return state.rows.filter(row => lhStatusMatches(statusOf(row), statusMode)
+    return source.filter(row => lhStatusMatches(statusOf(row), statusMode)
       && (!options.district || options.district === lhDistrictGroup(row))
       && lhReferenceMatches(row, options.mode)
       && (!selectedSet.size || selectedSet.has(lhPlace(row)))
@@ -3449,10 +3438,8 @@
     }, { socLH: 0, received: 0, total: 0, socCities: 0, receivedCities: 0 });
   }
 
-  function lhCityOptionsForStatus(statusMode) {
-    return Array.from(new Set(state.rows
-      .filter(row => lhStatusMatches(statusOf(row), statusMode))
-      .map(lhPlace)))
+  function lhCityOptionsForStatus(rows) {
+    return Array.from(new Set(rows.map(lhPlace)))
       .sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }
 
@@ -3464,10 +3451,9 @@
     return selectedCityList.length === 1;
   }
 
-  function lhBairroOptionsFor(statusMode, selectedCityList) {
+  function lhBairroOptionsFor(rows, selectedCityList) {
     const selectedSet = new Set(selectedCityList || []);
-    return Array.from(new Set(state.rows
-      .filter(row => lhStatusMatches(statusOf(row), statusMode))
+    return Array.from(new Set(rows
       .filter(row => !selectedSet.size || selectedSet.has(lhPlace(row)))
       .map(lhNeighborhood)))
       .sort((a, b) => {
@@ -3581,7 +3567,8 @@
     const statusMode = ['all', 'received', 'soc-lh'].includes(state.lhTable?.status) ? state.lhTable.status : 'all';
     state.lhTable.status = statusMode;
     if (els.lhTableView) els.lhTableView.dataset.lhMode = statusMode;
-    const cityOptions = lhCityOptionsForStatus(statusMode);
+    const statusRows = filteredLhRows({status:statusMode});
+    const cityOptions = lhCityOptionsForStatus(statusRows);
     const selectedCityList = pruneSelectedCities(state.lhTable, cityOptions);
     renderCityMultiSelect(els.lhCityFilter, 'lh-table', cityOptions, selectedCityList);
     if (els.lhStatusFilter) els.lhStatusFilter.value = statusMode;
@@ -3591,7 +3578,7 @@
     document.getElementById('lhBack').hidden = !selectedCityList.length;
     let selectedBairroList = [];
     if (showBairroFilter) {
-      const bairroOptions = lhBairroOptionsFor(statusMode, selectedCityList);
+      const bairroOptions = lhBairroOptionsFor(statusRows, selectedCityList);
       selectedBairroList = pruneSelectedBairros(state.lhTable, bairroOptions);
       renderLhBairroMultiSelect(els.lhBairroFilter, bairroOptions, selectedBairroList);
     } else {
@@ -3600,12 +3587,12 @@
       if (els.lhBairroFilter) els.lhBairroFilter.innerHTML = '';
     }
     const districtSelect = document.getElementById('lhDistrict');
-    const districts = [...new Set(filteredLhRows({status:statusMode, cities:selectedCityList})
+    const districts = [...new Set(filteredLhRows({cities:selectedCityList}, statusRows)
       .map(lhDistrictGroup))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
     fillSelect(districtSelect, [['','Todos']], districts.map(d=>[d,d]), state.lhTable.district);
     state.lhTable.district = districtSelect.value;
     document.getElementById('lhGeoMode').value = state.lhTable.mode || '';
-    const rows = filteredLhRows(state.lhTable);
+    const rows = filteredLhRows(state.lhTable, statusRows);
     const locations = rows.map(locationOf);
     document.getElementById('geoCoverage').textContent = number(rows.length) + (rows.length === 1 ? ' BR · ' : ' BRs · ') +
       number(locations.filter(lhDistrictName).length) + ' em distritos separados · ' +
@@ -3719,13 +3706,13 @@
     const lookup = damageLookupFromTracking(tracking);
     if (!lookup) return { tracking, ok: false };
     const registryItem = registerDamage(tracking, lookup, treatment);
-    const existingRows = state.rows.filter(row => trackingKey(value(row, 'tracking')) === trackingKey(tracking));
+    const existingRows = state.sourceRows.filter(row => trackingKey(value(row, 'tracking')) === trackingKey(tracking));
 
     if (existingRows.length) {
       existingRows.forEach(row => {
         row.__txfDamage = '1';
         row.__txfDamageCreatedAt = registryItem.createdAt;
-        row.__txfTratativa = treatment;
+        if (!latestTreatmentOf(row)) row.__txfTratativa = treatment;
         if (!raw(row, 'cep')) row.cep = lookup.cep;
         if (!raw(row, 'city')) row.city = lookup.city;
         if (!raw(row, 'bairro')) row.bairro = lookup.bairro;
@@ -3744,7 +3731,7 @@
         __txfDamageCreatedAt: registryItem.createdAt,
         __txfTratativa: treatment
       };
-      state.rows.unshift(row);
+      state.sourceRows.unshift(row);
     }
     return { tracking, ok: true };
   }
@@ -3789,14 +3776,13 @@
     if (!row || !confirm(`Remover a avaria ${value(row, 'tracking')}?`)) return;
     const key = trackingKey(value(row, 'tracking'));
     delete state.damageRegistry[key];
-    state.rows.forEach(item => {
+    state.sourceRows.forEach(item => {
       if (trackingKey(value(item, 'tracking')) !== key) return;
       delete item.__txfDamage;
       delete item.__txfDamageCreatedAt;
-      if (item.__file === 'Avaria manual') return;
-      delete item.__txfTratativa;
+      if (item.__txfTratativa === 'Avaria registrada') delete item.__txfTratativa;
     });
-    state.rows = state.rows.filter(item => !(trackingKey(value(item, 'tracking')) === key && item.__file === 'Avaria manual'));
+    state.sourceRows = state.sourceRows.filter(item => !(trackingKey(value(item, 'tracking')) === key && item.__file === 'Avaria manual'));
     renderAll();
     saveCloudState();
   }
@@ -4030,6 +4016,7 @@
   }
 
   function renderAll() {
+    rebuildPackages();
     conference.rebuild(state.importId ? importEpochFromId(state.importId) : 0);
     const stats = summarize();
     renderColumnReview();
@@ -4419,10 +4406,10 @@
         return;
       }
 
-      setCloudStatus(`Importação: ${number(allRows.length)} pacotes lidos. Montando dashboard...`, 'warn');
+      setCloudStatus(`Importação: ${number(allRows.length)} linhas lidas. Montando dashboard...`, 'warn');
       await nextFrame();
 
-      state.rows = allRows;
+      state.sourceRows = allRows;
       state.importId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       state.importFiles = prepared.names;
       state.routeCities = [];
@@ -4442,7 +4429,7 @@
       renderAll();
       saveCurrentImport(state.stats);
       setView('dashboard');
-      setCloudStatus(`Importação concluída: ${number(allRows.length)} pacotes carregados. Salvando ${CLOUD_STATE_ENABLED ? 'na nuvem' : 'localmente'}...`, 'ok');
+      setCloudStatus(`Importação concluída: ${number(state.rows.length)} BRs únicas. Salvando ${CLOUD_STATE_ENABLED ? 'na nuvem' : 'localmente'}...`, 'ok');
       scheduleCloudSave(1200);
     } catch (error) {
       console.error('handleFiles', error);
@@ -4801,7 +4788,7 @@
 
   function exportHistory() {
     const header = ['Data', 'Arquivos', 'Total', 'Delivered', 'Pendentes', 'Received', 'Assigned', 'Delivering', 'SOC LH', 'OnHold', 'SLA'];
-    const body = state.history.map(item => [
+    const body = uniqueHistory().map(item => [
       new Date(item.date).toLocaleString('pt-BR'),
       item.files.join(' | '),
       item.total,
@@ -5226,7 +5213,7 @@
       scheduleCloudSave(900);
     });
     els.resetColumnsBtn.addEventListener('click', () => {
-      state.detectedColumns = detectColumns(state.rows);
+      state.detectedColumns = detectColumns(state.sourceRows);
       state.columns = { ...state.detectedColumns };
       renderAll();
     });

@@ -186,9 +186,9 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
     (!e.result || /sem confirma/i.test(e.result))&&'Sem confirmação'
   ].filter(Boolean);
 
-  function exportScans(list,byBR){
+  function exportScans(list){
     if(exportWorker || !list.length || busy || !ready) return;
-    const filename=(byBR?'BRs-LH-'+card+'-':'Bipagens-LH-')+day+'.xlsx';
+    const filename=(card!=='all'?'BRs-LH-'+card+'-':'Bipagens-LH-')+day+'.xlsx';
     const finish=error=>{
       exportWorker?.terminate();
       exportWorker=null;
@@ -218,8 +218,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       const exportRows=list.map(record=>{
         const row=packs.get(record.br);
         const fields=row?packageFields(row):[record.br,waiting,'','','','',''];
-        const events=byBR?record.events:[record];
-        const note=copyTreatment(record.br,row && actionOf(row),row && info(row).manual,events);
+        const note=copyTreatment(record.br,row && actionOf(row),row && info(row).manual,record.events);
         return [...fields,note].map(v=>String(v ?? ''));
       });
       exportWorker.postMessage({exportRows});
@@ -270,7 +269,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
     const selected=stats.find(s=>s[2]===card);
     const list=selected?.[3]?filtered.filter(e=>selected[3](e.br)):filtered;
     const groups=new Map();
-    if(byBR) for(const e of list){
+    if(!av) for(const e of list){
       if(!groups.has(e.br)) groups.set(e.br,{br:e.br,events:[]});
       groups.get(e.br).events.push(e);
     }
@@ -312,7 +311,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       const btn=root.querySelector('[data-cmd="export"]');
       btn.dataset.empty=String(!list.length);
       btn.disabled=btn.disabled || !list.length || !!exportWorker;
-      btn.onclick=()=>exportScans(records,byBR);
+      btn.onclick=()=>exportScans([...groups.values()]);
       const copy=root.querySelector('[data-cmd="copy-brs"]');
       const feedback=root.querySelector('.cf-copy-status');
       copy.disabled=busy || !ready || !list.length;
