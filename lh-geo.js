@@ -237,6 +237,62 @@
     return {cell:[cep,Math.floor(lat*111195/160),Math.floor(lng*106000/160)].join(':'),
       q:(Math.floor(lat*111195/80)&1)*2+(Math.floor(lng*106000/80)&1)};
   }
+  // December TXF history: no registered bairro, unanimous across at least three distinct BRs.
+  const historical = new Map();
+  for (const [name, codes] of Object.entries({
+    'Bom Jesus':'45985048 45985050 45985060 45985064 45985078 45985082',
+    'Centro':'45985100 45985138 45985146 45985240 45985242 45987050',
+    'Santa Rita':'45985321 45985363 45985424',
+    'Arutef':'45985390 45985408 45985426',
+    'Residencial dos Pioneiros':'45985607 45985613',
+    'Ouro Verde':'45985729 45985747',
+    'Estância Biquine':'45986092',
+    'Setor Bahia Sul':'45986334 45986336 45986346 45986374 45986392',
+    'Wilson Guimarães Soares':'45987004 45987016 45987030',
+    'Novo Horizonte':'45987056 45987062 45987076',
+    'Recanto do Lago':'45987080 45987128 45987132 45987192 45987196 45987900',
+    'Jardim Europa':'45987213',
+    'Colina Verde':'45987276 45987344 45987396 45987412 45987444 45987730 45987732 45987742 45987766 45987772 45987774 45987792',
+    'São José':'45988066 45988078 45988900',
+    'Mirante do Rio':'45988140 45988148 45988153 45988158 45988167 45988172',
+    'Vila Feliz':'45988344',
+    'Nova América':'45988472 45988487 45988523 45988532',
+    'Caminho do Mar':'45988558 45988582 45988586 45988598',
+    'Caminho do Mar II':'45988616 45988628 45988630 45988646',
+    'Irmã Dulce':'45989008 45989012 45989016',
+    'Castelinho':'45989043',
+    'Jerusalém':'45989151 45989161 45989186 45989190 45989201',
+    'Nova Jerusalém':'45989222 45989230',
+    'Nanuque':'45989389 45989398',
+    'Monte Castelo':'45990015 45990051 45990072',
+    'Bela Vista':'45990169 45990175 45990190 45990901',
+    'Santa Rosa de Lima':'45990356 45990372 45990374 45990376 45990386',
+    'Vila Caraípe':'45990400 45990462 45990482 45990520 45990538 45990544 45990552 45990580',
+    'Jardim Planalto':'45990610 45990630',
+    'Vila Verde':'45990670',
+    'Jardim Caraípe':'45990716 45990744 45990764 45990794',
+    'Urbis I':'45990850 45990866 45990874 45990888',
+    'Urbis II':'45991014',
+    'Bonadiman':'45991050 45991114 45991122 45991126 45991154 45991156',
+    'Portal Sul':'45991160 45991180 45991200',
+    'São Lourenço':'45992020 45992048 45992063 45992084 45992114 45992156 45992165 45992192',
+    'Kaikan':'45992210 45992222 45992252 45992255',
+    'Universitário':'45992273 45992282 45992309 45992315 45992339 45992342',
+    'Liberdade II':'45992369 45992444',
+    'Kaikan Sul':'45992506 45992518',
+    'Eixo Sul':'45992598 45992610 45992658 45992660 45992686',
+    'Vila Vargas':'45993003 45993009 45993030 45993057 45993072 45993084 45993093 45993099',
+    'Tancredo Neves':'45993132 45993166 45993168 45993172 45993178 45993196 45993202 45993216',
+    'Arco Verde':'45993323',
+    'Redenção':'45994021',
+    'Luís Eduardo Magalhães':'45994150 45994204',
+    'Nova Teixeira':'45994314 45994318',
+    'Jardim Liberdade':'45994366 45994378 45994381',
+    'Ulisses Guimarães':'45994735 45994755 45994758 45994809 45994812 45994827',
+    'Jardim Beira Rio':'45994874 45995061',
+    'Residencial Terras da Bahia':'45995326 45995328 45995346 45995356'
+  })) for (const code of codes.split(' ')) historical.set(code, name);
+
   function locate(row,cep,city,label,manual) {
     const cached=memo.get(row);
     if(cached && cached.cep===cep && cached.city===city && cached.label===label && cached.manual===manual) return cached.result;
@@ -252,12 +308,16 @@
     const conflict=!!(mismatch(byCep.city,guess.city)||mismatch(source.city,guess.city)||
       mismatch(source.district,guess.district)||mismatch(byCep.district,guess.district));
     const district=source.district || (!conflict && guess.district) || '';
-    const neighborhood=(source.district?source.bairro:srcLabel) || (!conflict && guess.bairro) || '';
-    const origin=conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':
+    let neighborhood=(source.district?source.bairro:srcLabel) || (!conflict && guess.bairro) || '';
+    const teixeira=norm(source.city)==='TEIXEIRA DE FREITAS';
+    const estimate=teixeira && !conflict && !district && !neighborhood && !manual &&
+      norm(postal?.cidade)===norm(source.city) && (postal.bairro || historical.get(cep));
+    if(estimate) neighborhood=estimate;
+    const origin=estimate?(postal.bairro?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':
       fine?'80 m':coarse?'160 m':byCep.city?'CEP':'Sem referência';
     const result={city:source.city || 'Sem cidade',district,neighborhood,
       bairro:[district,neighborhood].filter(Boolean).join(' / ')||'Sem bairro',
-      origin,review:conflict||!source.city||(!district&&!neighborhood),
+      origin,estimate:!!estimate,review:!!estimate||conflict||!source.city||(!district&&!neighborhood),
       geo160:p?.cell,geo80:p?.q};
     memo.set(row,{cep,city,label,manual,result});
     return result;

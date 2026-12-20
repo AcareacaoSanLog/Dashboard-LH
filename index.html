@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=lhgeo1">
+  <link rel="stylesheet" href="styles.css?v=lhgeo2">
 </head>
 <body class="offline-mode auth-checking auth-locked">
   <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
@@ -380,12 +380,12 @@
         <section class="filter-bar lh-filter-bar">
           <div class="filter-field"><label for="lhGeoMode">Referência</label>
             <select id="lhGeoMode"><option value="">Todas</option><option value="review">Para revisar</option>
-              <option>80 m</option><option>160 m</option><option>CEP</option><option>CEP manual</option><option>Planilha</option>
+              <option value="estimate">Bairro estimado</option><option value="missing">Sem bairro</option><option>80 m</option><option>160 m</option><option>CEP</option><option>CEP manual</option><option>Planilha</option>
             </select>
           </div>
           <div class="filter-field"><label for="lhDistrict">Distrito</label><select id="lhDistrict"></select></div>
           <div class="filter-field lh-city-filter-field">
-            <label>Cidade</label>
+            <label>Localidade</label>
             <div id="lhCityFilter" class="city-multi-select"></div>
           </div>
           <div class="filter-field lh-bairro-filter-field hidden" id="lhBairroFilterField">
@@ -408,10 +408,8 @@
 
         <section class="panel">
           <div class="panel-head">
-            <div>
-              <h3 id="lhCardsTitle">Tabela LH por cidade</h3>
-              <small>Visão consolidada de Hub Received e SOC LH para acompanhamento da LH do dia.</small>
-            </div>
+            <h3 id="lhCardsTitle">Volume por localidade</h3>
+            <button class="mini-button" id="lhBack" data-lh-place="" hidden>Ver todas as localidades</button>
           </div>
           <div id="lhCityCards" class="lh-city-cards"></div>
         </section>
@@ -424,7 +422,7 @@
             <table class="lh-city-table">
               <thead>
                 <tr>
-                  <th>Cidade</th>
+                  <th>Localidade</th>
                   <th class="lh-number-head lh-received-col">Hub Received</th>
                   <th class="lh-number-head lh-soc-col">SOC LH</th>
                   <th class="lh-number-head">Total LH</th>
@@ -736,7 +734,7 @@
         <button class="mini-button" id="geoSubmit" type="submit">Conectar</button></div>
     </form>
   </dialog>
-  <script src="lh-geo.js?v=lhgeo1"></script>
-  <script src="app.js?v=lhgeo1"></script>
+  <script src="lh-geo.js?v=lhgeo2"></script>
+  <script src="app.js?v=lhgeo3"></script>
 </body>
 </html>

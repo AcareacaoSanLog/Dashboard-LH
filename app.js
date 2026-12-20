@@ -1957,8 +1957,8 @@
       ? 'Todas'
       : selected.length === 1
         ? selected[0]
-        : `${number(selected.length)} cidades selecionadas`;
-    const detail = allSelected ? `${number(cityOptions.length)} cidades` : 'Filtro ativo';
+        : `${number(selected.length)}${scope === 'lh-table' ? ' localidades' : ' cidades'} selecionadas`;
+    const detail = allSelected ? `${number(cityOptions.length)}${scope === 'lh-table' ? ' localidades' : ' cidades'}` : 'Filtro ativo';
 
     container.innerHTML = `
       <details class="multi-select-box"${renderState.wasOpen ? ' open' : ''}>
@@ -2134,7 +2134,7 @@
 
   function geoCells(row) {
     const loc = locationOf(row);
-    return [loc.city, loc.district || '–', loc.neighborhood || '–', loc.origin]
+    return [loc.city, lhDistrictName(loc) || loc.district || '–', loc.neighborhood || '–', loc.origin]
       .map(v => '<td>' + html(v) + '</td>').join('');
   }
 
@@ -2177,12 +2177,41 @@
     if (filter.kind === 'Hub_Assigned' && !isAssigned(status)) return false;
     if (filter.kind === 'Avaria' && !isDamageRow(row)) return false;
     if (filter.kind && !['all', 'notDelivered', 'Hub_Received', 'Hub_Assigned', 'Avaria'].includes(filter.kind) && status !== filter.kind) return false;
-    if (filter.city && value(row, 'city') !== filter.city) return false;
-    if (filter.bairro && value(row, 'bairro') !== filter.bairro) return false;
+    if (filter.city && (filter.fromLh ? lhPlace(row) : value(row, 'city')) !== filter.city) return false;
+    if (filter.bairro && (filter.fromLh ? lhNeighborhood(row) : value(row, 'bairro')) !== filter.bairro) return false;
     if (filter.driver && value(row, 'driver') !== filter.driver) return false;
     if (filter.missingDriver && hasDriverAssignment(row)) return false;
     return true;
   }
+  // Operational grouping only: preserve the geographic district on each BR.
+  const lhDistrictNames = new Map([
+    ['Itabatã','Itabatã'], ['Posto da Mata','Posto da Mata'], ['Guarani','Guarani'],
+    ['Nova Lídice','Nova Lídice'], ['Juracitaba','Juracitaba'], ['Taquari','Taquari'],
+    ['Santo Antônio / Barcelona','Santo Antônio de Barcelona'],
+    ['São José','São José de Alcobaça'], ['Canta Galo','Canta Galo'],
+    ['Argolo','Argolo'], ['Helvécia','Helvécia']
+  ].flatMap(([alias,name]) => [[normalizeTextKey(alias),name],[normalizeTextKey(name),name]]));
+  function lhDistrictName(loc) {
+    return loc.district && lhDistrictNames.get(normalizeTextKey(loc.district));
+  }
+  function lhDistrictGroup(row) {
+    return lhDistrictName(locationOf(row)) || 'Agrupados no município';
+  }
+  function lhPlace(row) {
+    const loc = locationOf(row);
+    return lhDistrictName(loc) || loc.city;
+  }
+  function lhNeighborhood(row) {
+    return locationOf(row).neighborhood || 'Sem bairro';
+  }
+  function lhReferenceMatches(row, mode) {
+    if (!mode) return true;
+    const loc = locationOf(row);
+    if (mode === 'missing') return !loc.neighborhood;
+    if (mode === 'estimate') return loc.estimate;
+    return mode === 'review' ? loc.review : loc.origin === mode;
+  }
+
 
   function filteredRows(filter) {
     if (filter?.fromLh) return filteredLhRows(state.lhTable).filter(row => rowMatches(row, filter));
@@ -3256,13 +3285,13 @@
     const selectedSet = new Set(options.cities || []);
     const selectedBairroSet = new Set(options.bairros || []);
     return state.rows.filter(row => lhStatusMatches(statusOf(row), statusMode)
-      && (!options.district || options.district === (locationOf(row).district || 'Sem distrito identificado'))
-      && (!options.mode || (options.mode === 'review' ? locationOf(row).review : locationOf(row).origin === options.mode))
-      && (!selectedSet.size || selectedSet.has(value(row, 'city')))
-      && (!selectedBairroSet.size || selectedBairroSet.has(value(row, 'bairro'))));
+      && (!options.district || options.district === lhDistrictGroup(row))
+      && lhReferenceMatches(row, options.mode)
+      && (!selectedSet.size || selectedSet.has(lhPlace(row)))
+      && (!selectedBairroSet.size || selectedBairroSet.has(lhNeighborhood(row))));
   }
 
-  function statusCityGroups(rows = filteredLhRows()) {
+  function statusCityGroups(rows = filteredLhRows(), byPlace = false) {
     const groups = new Map();
     const ensure = city => {
       const key = city || 'Sem cidade';
@@ -3272,7 +3301,7 @@
 
     rows.forEach(row => {
       const status = statusOf(row);
-      const city = value(row, 'city');
+      const city = byPlace ? lhPlace(row) : value(row, 'city');
       const group = ensure(city);
       if (isSocLH(status)) group.socLH += 1;
       if (isReceived(status)) group.received += 1;
@@ -3286,8 +3315,8 @@
   function lhLocationGroups(rows, groupBy) {
     const groups = new Map();
     const ensure = row => {
-      const city = value(row, 'city') || 'Sem cidade';
-      const bairro = value(row, 'bairro') || 'Sem bairro';
+      const city = lhPlace(row);
+      const bairro = lhNeighborhood(row);
       const key = groupBy === 'bairro' ? `${city}|${bairro}` : city;
       if (!groups.has(key)) {
         groups.set(key, {
@@ -3423,7 +3452,7 @@
   function lhCityOptionsForStatus(statusMode) {
     return Array.from(new Set(state.rows
       .filter(row => lhStatusMatches(statusOf(row), statusMode))
-      .map(row => value(row, 'city') || 'Sem cidade')))
+      .map(lhPlace)))
       .sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }
 
@@ -3439,8 +3468,8 @@
     const selectedSet = new Set(selectedCityList || []);
     return Array.from(new Set(state.rows
       .filter(row => lhStatusMatches(statusOf(row), statusMode))
-      .filter(row => !selectedSet.size || selectedSet.has(value(row, 'city')))
-      .map(row => value(row, 'bairro') || 'Sem bairro')))
+      .filter(row => !selectedSet.size || selectedSet.has(lhPlace(row)))
+      .map(lhNeighborhood)))
       .sort((a, b) => {
         if (a === 'Sem bairro') return 1;
         if (b === 'Sem bairro') return -1;
@@ -3459,9 +3488,9 @@
     const totalLabel = statusMode === 'all' ? 'Total LH' : `Total ${lhStatusLabel(statusMode)}`;
     const cards = [
       [totalLabel, totals.total, statusNote],
-      ['Hub Received', totals.received, `${number(totals.receivedCities)} cidades com fila`],
-      ['SOC LH', totals.socLH, `${number(totals.socCities)} cidades em line haul`],
-      ['Maior cidade', topCity?.city || '-', topCity ? `${number(topCity.total)} pedidos ${lhStatusLabel(statusMode)}` : 'Sem dados']
+      ['Hub Received', totals.received, `${number(totals.receivedCities)} localidades com fila`],
+      ['SOC LH', totals.socLH, `${number(totals.socCities)} localidades em line haul`],
+      ['Maior volume', topCity?.city || '-', topCity ? `${number(topCity.total)} pedidos` : 'Sem dados']
     ];
     els.lhSummary.innerHTML = totals.total ? cards.map(([label, qty, note], index) => `
       <article class="route-card route-card-${index + 1}">
@@ -3480,55 +3509,26 @@
 
   function renderLhCityCards(groups, statusMode = 'all') {
     if (!els.lhCityCards) return;
+    const max = groups[0]?.total || 1;
     els.lhCityCards.innerHTML = groups.map(item => {
-      const displayName = item.label || item.city;
-      const context = item.bairro ? item.city : '';
-      const baseFilter = item.bairro ? { city: item.city, bairro: item.bairro } : { city: item.city };
-      const singleKind = statusMode === 'received'
-        ? 'Hub_Received'
-        : statusMode === 'soc-lh'
-          ? 'SOC_LHTransported'
-          : '';
-      if (singleKind) {
-        const qty = statusMode === 'received' ? item.received : item.socLH;
-        return `
-          <article class="lh-city-card compact" data-open='${html(JSON.stringify(Object.assign({ kind: singleKind }, baseFilter)))}'>
-            <div class="lh-city-head">
-              <span>${html(displayName)}</span>
-              ${context ? `<small>${html(context)}</small>` : ''}
-              <strong>${number(qty)}</strong>
-            </div>
-            <div class="lh-card-single-label">${html(lhStatusLabel(statusMode))}</div>
-          </article>
-        `;
-      }
-
-      const metrics = [];
-      metrics.push(`
-        <button type="button" data-open='${html(JSON.stringify(Object.assign({ kind: 'Hub_Received' }, baseFilter)))}'>
-          <small>Hub Received</small>
-          <b>${number(item.received)}</b>
-        </button>
-      `);
-      metrics.push(`
-        <button type="button" data-open='${html(JSON.stringify(Object.assign({ kind: 'SOC_LHTransported' }, baseFilter)))}'>
-          <small>SOC LH</small>
-          <b>${number(item.socLH)}</b>
-        </button>
-      `);
-      return `
-        <article class="lh-city-card">
-          <div class="lh-city-head">
-            <span>${html(displayName)}</span>
-            ${context ? `<small>${html(context)}</small>` : ''}
-            <strong>${number(item.total)}</strong>
-          </div>
-          <div class="lh-card-stats">
-            ${metrics.join('')}
-          </div>
-        </article>
-      `;
-    }).join('') || '<p class="muted">Nenhum pedido em Hub Received ou SOC LH.</p>';
+      const filter = { city: item.city, bairro: item.bairro };
+      const action = kind => html(JSON.stringify({ ...filter, kind }));
+      const name = html(item.label);
+      const target = item.bairro ? `data-open="${action('all')}"` : `data-lh-place="${name}"`;
+      const metric = (kind, label, n) => `<button type="button" data-open="${action(kind)}" ${n ? '' : 'disabled'}>
+        <small>${label}</small><b>${number(n)}</b></button>`;
+      return `<article class="lh-city-card">
+        <div class="lh-city-head">
+          <button type="button" ${target} title="${item.bairro ? 'Abrir BRs' : 'Ver bairros'}: ${name}">${name}</button>
+          <button type="button" data-open="${action('all')}" title="Abrir lista de BRs">${number(item.total)}</button>
+        </div>
+        <div class="lh-volume" aria-hidden="true"><i style="width:${item.received/max*100}%"></i><i style="width:${item.socLH/max*100}%"></i></div>
+        <div class="lh-card-stats">
+          ${statusMode !== 'soc-lh' ? metric('Hub_Received','Hub Received',item.received) : ''}
+          ${statusMode !== 'received' ? metric('SOC_LHTransported','SOC LH',item.socLH) : ''}
+        </div>
+      </article>`;
+    }).join('') || '<p class="muted">Nenhum pedido para os filtros selecionados.</p>';
   }
 
   function renderLhCityTable(groups, totals, statusMode = 'all') {
@@ -3570,7 +3570,7 @@
           <th class="lh-received-col"><span class="lh-footer-pill received">${number(totals.received)}</span></th>
           <th class="lh-soc-col"><span class="lh-footer-pill soc">${number(totals.socLH)}</span></th>
           <th><span class="lh-footer-pill total">${number(totals.total)}</span></th>
-          <th><span class="lh-footer-cities">${number(groups.length)} cidades</span></th>
+          <th><span class="lh-footer-cities">${number(groups.length)} localidades</span></th>
         </tr>
       `;
     }
@@ -3589,7 +3589,8 @@
     if (els.lhStatusFilter) els.lhStatusFilter.value = statusMode;
     const showBairroFilter = shouldShowLhBairroFilter(selectedCityList);
     els.lhBairroFilterField?.classList.toggle('hidden', !showBairroFilter);
-    if (els.lhCardsTitle) els.lhCardsTitle.textContent = showBairroFilter ? 'Tabela LH por bairro' : 'Tabela LH por cidade';
+    els.lhCardsTitle.textContent = showBairroFilter ? selectedCityList[0] + ' · Bairros' : 'Volume por localidade';
+    document.getElementById('lhBack').hidden = !selectedCityList.length;
     let selectedBairroList = [];
     if (showBairroFilter) {
       const bairroOptions = lhBairroOptionsFor(statusMode, selectedCityList);
@@ -3602,17 +3603,18 @@
     }
     const districtSelect = document.getElementById('lhDistrict');
     const districts = [...new Set(filteredLhRows({status:statusMode, cities:selectedCityList})
-      .map(row => locationOf(row).district || 'Sem distrito identificado'))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+      .map(lhDistrictGroup))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
     fillSelect(districtSelect, [['','Todos']], districts.map(d=>[d,d]), state.lhTable.district);
     state.lhTable.district = districtSelect.value;
     document.getElementById('lhGeoMode').value = state.lhTable.mode || '';
     const rows = filteredLhRows(state.lhTable);
     const locations = rows.map(locationOf);
     document.getElementById('geoCoverage').textContent = number(rows.length) + (rows.length === 1 ? ' BR · ' : ' BRs · ') +
-      number(locations.filter(l => l.district).length) + ' com distrito · ' +
+      number(locations.filter(lhDistrictName).length) + ' em distritos separados · ' +
       number(locations.filter(l => l.neighborhood).length) + ' com bairro · ' +
+      number(locations.filter(l => l.estimate).length) + ' estimados · ' +
       number(locations.filter(l => l.review).length) + ' para revisar';
-    const groups = statusCityGroups(rows);
+    const groups = statusCityGroups(rows, true);
     const cardGroups = lhLocationGroups(rows, showBairroFilter ? 'bairro' : 'city');
     els.lhExportBtn.disabled = !rows.length || !!lhExportWorker;
     const totals = lhTotalsFromGroups(groups);
@@ -4774,7 +4776,7 @@
       const exportRows = rows.map(row => {
         const fields = packageReportRow(row);
         const loc = locationOf(row);
-        fields.splice(4, 1, loc.district, loc.neighborhood, loc.origin);
+        fields.splice(4, 1, lhDistrictName(loc) || loc.district, loc.neighborhood, loc.origin);
         return fields;
       });
       lhExportWorker.postMessage({exportRows, sheetName: 'Tabela LH'});
@@ -4904,6 +4906,13 @@
         openDetails({ kind: filterButton.dataset.filter }, detailTitle(filterButton.dataset.filter));
       }
 
+      const place = event.target.closest('[data-lh-place]');
+      if (place) {
+        Object.assign(state.lhTable, {cities:place.dataset.lhPlace ? [place.dataset.lhPlace] : [], bairros:[], bairro:'', district:''});
+        renderLhTable();
+        els.lhTableView.scrollIntoView({block:'start'});
+        return;
+      }
       const openButton = event.target.closest('[data-open]');
       if (openButton) {
         const filter = JSON.parse(openButton.dataset.open);
