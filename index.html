@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=hub-atr1">
+  <link rel="stylesheet" href="styles.css?v=lhgeo4">
 </head>
 <body class="offline-mode auth-checking auth-locked">
   <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
@@ -59,7 +59,6 @@
         </button>
         <div class="tools-menu" id="statusMenu">
           <button class="nav-button sub" data-view="lh-table"><i data-lucide="table-2"></i><span>Tabela LH</span></button>
-          <button class="nav-button sub" data-view="hub-assigned"><i data-lucide="tags"></i><span>Hub Atribuídos</span></button>
           <button class="nav-button sub" data-view="received"><i data-lucide="package-open"></i><span>Hub Received</span></button>
           <button class="nav-button sub" data-view="soc-lh"><i data-lucide="truck"></i><span>SOC LH</span></button>
         </div>
@@ -368,36 +367,6 @@
               <tbody id="routeCityTable"></tbody>
             </table>
           </div>
-        </section>
-      </section>
-
-      <section class="view" id="hub-assigned">
-        <section class="filter-bar lh-filter-bar">
-          <div class="filter-field"><label for="hubMode">Referência</label><select id="hubMode"></select></div>
-          <div class="filter-field"><label for="hubDistrict">Distrito</label><select id="hubDistrict"></select></div>
-          <div class="filter-field lh-city-filter-field"><label>Localidade</label><div id="hubCities" class="city-multi-select"></div></div>
-          <div class="filter-field hidden" id="hubBairroField"><label>Bairro</label><div id="hubBairros" class="city-multi-select"></div></div>
-          <button id="hubReset" class="mini-button" title="Limpar filtros"><i data-lucide="filter-x"></i>Limpar</button>
-          <button id="hubExport" class="mini-button" disabled><i data-lucide="file-down"></i><span>Exportar Excel</span></button>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <h3 id="hubTitle">Volume por localidade</h3>
-            <button class="mini-button" data-lh-place="" id="hubBack" hidden>Ver todas as localidades</button>
-            <button class="mini-button" id="hubTotal" data-open='{"kind":"Hub_Assigned"}'></button>
-          </div>
-          <div class="lh-city-cards" id="hubCards"></div>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <h3>BRs atribuídas</h3>
-            <div class="hub-pages">
-              <span id="hubRange" aria-live="polite"></span>
-              <button class="mini-button" id="hubPrev" title="Página anterior" aria-label="Página anterior"><i data-lucide="chevron-left"></i></button>
-              <button class="mini-button" id="hubNext" title="Próxima página" aria-label="Próxima página"><i data-lucide="chevron-right"></i></button>
-            </div>
-          </div>
-          <div class="table-wrap tall"><table><thead><tr><th>BR</th><th>CEP</th><th>Cidade</th><th>Distrito</th><th>Bairro</th><th>Referência</th><th>ID</th><th>Driver</th><th>Tratativa</th></tr></thead><tbody id="hubList"></tbody></table></div>
         </section>
       </section>
 
@@ -753,8 +722,8 @@
   <script src="vendor/lucide.min.js"></script>
   <script src="vendor/supabase.min.js"></script>
   <script src="supabase-config.js"></script>
-  <script src="cep-map.js?v=cep-atualizado-2-0-20260702"></script>
-  <script src="conferencia.js?v=av-received1"></script>
+  <script src="cep-map.js?v=cep-txf-1709"></script>
+  <script src="conferencia.js?v=lh1217excel"></script>
   <dialog id="geoDialog">
     <form id="geoForm">
       <strong>Conectar à Expectativa</strong>
@@ -765,7 +734,7 @@
         <button class="mini-button" id="geoSubmit" type="submit">Conectar</button></div>
     </form>
   </dialog>
-  <script src="lh-geo.js?v=lhgeo2"></script>
-  <script src="app.js?v=av-received1"></script>
+  <script src="lh-geo.js?v=cep-txf-1709"></script>
+  <script src="app.js?v=cep-txf-1709"></script>
 </body>
 </html>

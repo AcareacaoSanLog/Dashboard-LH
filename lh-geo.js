@@ -310,10 +310,11 @@
     const district=source.district || (!conflict && guess.district) || '';
     let neighborhood=(source.district?source.bairro:srcLabel) || (!conflict && guess.bairro) || '';
     const teixeira=norm(source.city)==='TEIXEIRA DE FREITAS';
-    const estimate=teixeira && !conflict && !district && !neighborhood && !manual &&
+    const fromHistory=window.TXF_CEP_ESTIMATES?.has(cep) && !srcLabel && !manual && !fine && !coarse;
+    const estimate=teixeira && !conflict && !district && (!neighborhood || fromHistory) && !manual &&
       norm(postal?.cidade)===norm(source.city) && (postal.bairro || historical.get(cep));
     if(estimate) neighborhood=estimate;
-    const origin=estimate?(postal.bairro?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':
+    const origin=estimate?(postal.bairro && !fromHistory?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':
       fine?'80 m':coarse?'160 m':byCep.city?'CEP':'Sem referência';
     const result={city:source.city || 'Sem cidade',district,neighborhood,
       bairro:[district,neighborhood].filter(Boolean).join(' / ')||'Sem bairro',
