@@ -53,7 +53,7 @@ async function rowsOf(file){
 function exportWorkbook(rows,sheetName='Bipagens'){
   const header=['BR','STATUS','CEP','CIDADE','BAIRRO','ID','DRIVER','TRATATIVA'];
   const widths=[22,22,13,24,26,16,32,110];
-  if(sheetName==='Tabela LH'){
+  if(sheetName==='Tabela LH' || sheetName==='Hub Atribuídos'){
     header.splice(4,1,'DISTRITO','BAIRRO','REFERÊNCIA');
     widths.splice(4,1,22,30,32);
   }

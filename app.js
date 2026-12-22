@@ -94,6 +94,7 @@
       sort: 'desc',
       search: ''
     },
+    hub: { cities: [], bairros: [], status: 'assigned' },
     lhTable: {
       cities: [],
       bairros: [],
@@ -908,6 +909,9 @@
     state.assignedMonitor = { city: '', bairro: '', sort: 'desc', search: '' };
     state.socLhMonitor = { city: '', cities: [], bairro: '', sort: 'desc', search: '' };
     state.lhTable = { cities: [], bairros: [], status: 'all' };
+    state.hub = { cities: [], bairros: [], status: 'assigned' };
+    document.getElementById('hubList').replaceChildren();
+    document.getElementById('hubCards').replaceChildren();
     state.onHoldMonitor = { city: '', bairro: '', driver: '', sort: 'desc', search: '' };
     state.issues = [];
     try {
@@ -1569,6 +1573,7 @@
       if (els.modal.open) renderModalRows();
       if (activeViewId() === 'received') renderReceivedMonitor();
       if (activeViewId() === 'soc-lh') renderSocLhMonitor();
+      if (activeViewId() === 'hub-assigned') renderHubPage(hubPage);
       renderDamageView();
     }
   });
@@ -1966,8 +1971,8 @@
       ? 'Todas'
       : selected.length === 1
         ? selected[0]
-        : `${number(selected.length)}${scope === 'lh-table' ? ' localidades' : ' cidades'} selecionadas`;
-    const detail = allSelected ? `${number(cityOptions.length)}${scope === 'lh-table' ? ' localidades' : ' cidades'}` : 'Filtro ativo';
+        : `${number(selected.length)}${['lh-table','hub-assigned'].includes(scope) ? ' localidades' : ' cidades'} selecionadas`;
+    const detail = allSelected ? `${number(cityOptions.length)}${['lh-table','hub-assigned'].includes(scope) ? ' localidades' : ' cidades'}` : 'Filtro ativo';
 
     container.innerHTML = `
       <details class="multi-select-box"${renderState.wasOpen ? ' open' : ''}>
@@ -2049,6 +2054,7 @@
     if (scope === 'received') return state.receivedMonitor;
     if (scope === 'soc-lh') return state.socLhMonitor;
     if (scope === 'lh-table') return state.lhTable;
+    if (scope === 'hub-assigned') return state.hub;
     return null;
   }
 
@@ -2056,6 +2062,7 @@
     if (scope === 'received') renderReceivedMonitor();
     if (scope === 'soc-lh') renderSocLhMonitor();
     if (scope === 'lh-table') renderLhTable();
+    if (scope === 'hub-assigned') renderHub();
   }
 
   function updateCityMultiSelection(scope, city, checked, all = false) {
@@ -2077,18 +2084,15 @@
   }
 
   function updateLhBairroSelection(bairro, checked, all = false) {
-    if (!state.lhTable) state.lhTable = { cities: [], bairros: [], status: 'all' };
-    if (all) {
-      state.lhTable.bairros = [];
-      state.lhTable.bairro = '';
-    } else {
-      const selected = new Set(selectedBairros(state.lhTable));
-      if (checked) selected.add(bairro);
-      else selected.delete(bairro);
-      state.lhTable.bairros = Array.from(selected);
-      state.lhTable.bairro = '';
-    }
-    renderLhTable();
+    const scope = activeViewId();
+    const filters = scope === 'hub-assigned' ? state.hub : state.lhTable;
+    const selected = new Set(selectedBairros(filters));
+    if (all) selected.clear();
+    else if (checked) selected.add(bairro);
+    else selected.delete(bairro);
+    filters.bairros = Array.from(selected);
+    filters.bairro = '';
+    renderCityMultiScope(scope);
   }
 
   function clearFilters() {
@@ -2232,7 +2236,7 @@
 
 
   function filteredRows(filter) {
-    if (filter?.fromLh) return filteredLhRows(state.lhTable).filter(row => rowMatches(row, filter));
+    if (filter?.fromLh) return filteredLhRows(filter.fromHub ? state.hub : state.lhTable).filter(row => rowMatches(row, filter));
     return state.rows.filter(row => globalFilterMatches(row) && rowMatches(row, filter));
   }
 
@@ -3273,6 +3277,7 @@
   }
 
   function lhStatusMatches(status, mode = 'all') {
+    if (mode === 'assigned') return isAssigned(status);
     if (mode === 'received') return isReceived(status);
     if (mode === 'soc-lh') return isSocLH(status);
     return isSocLH(status) || isReceived(status);
@@ -3508,24 +3513,25 @@
     `;
   }
 
-  function renderLhCityCards(groups, statusMode = 'all') {
-    if (!els.lhCityCards) return;
-    els.lhCityCards.innerHTML = groups.map(item => {
+  function renderLhCityCards(groups, statusMode = 'all', container = els.lhCityCards) {
+    if (!container) return;
+    const assigned = statusMode === 'assigned';
+    container.innerHTML = groups.map(item => {
       const filter = { city: item.city, bairro: item.bairro };
       const action = kind => html(JSON.stringify({ ...filter, kind }));
       const name = html(item.label);
       const target = item.bairro ? `data-open="${action('all')}"` : `data-lh-place="${name}"`;
       const metric = (kind, label, n) => `<button type="button" data-open="${action(kind)}" ${n ? '' : 'disabled'}>
         <small>${label}</small><b>${number(n)}</b></button>`;
-      return `<article class="lh-city-card">
+      return `<article class="lh-city-card${assigned ? ' compact' : ''}">
         <div class="lh-city-head">
           <button type="button" ${target} title="${item.bairro ? 'Abrir BRs' : 'Ver bairros'}: ${name}">${name}</button>
           <button type="button" data-open="${action('all')}" title="Abrir lista de BRs">${number(item.total)}</button>
         </div>
-        <div class="lh-card-stats${statusMode === 'all' ? '' : ' single'}">
+        ${assigned ? '' : `<div class="lh-card-stats${statusMode === 'all' ? '' : ' single'}">
           ${statusMode !== 'soc-lh' ? metric('Hub_Received','Hub Received',item.received) : ''}
           ${statusMode !== 'received' ? metric('SOC_LHTransported','SOC LH',item.socLH) : ''}
-        </div>
+        </div>`}
       </article>`;
     }).join('') || '<p class="muted">Nenhum pedido para os filtros selecionados.</p>';
   }
@@ -3573,6 +3579,54 @@
         </tr>
       `;
     }
+  }
+
+  function renderHub() {
+    const filters = state.hub;
+    const source = filteredLhRows({ status: 'assigned' });
+    const district = document.getElementById('hubDistrict');
+    const districts = [...new Set(source.map(lhDistrictGroup))].sort((a,b) => a.localeCompare(b,'pt-BR'));
+    fillSelect(district, [['','Todos']], districts.map(d => [d,d]), filters.district);
+    filters.district = district.value;
+    document.getElementById('hubMode').value = filters.mode || '';
+    const local = filteredLhRows({status:'assigned', district:filters.district}, source);
+    const options = lhCityOptionsForStatus(local);
+    const cities = pruneSelectedCities(filters, options);
+    renderCityMultiSelect(document.getElementById('hubCities'), 'hub-assigned', options, cities);
+    const single = cities.length === 1;
+    document.getElementById('hubBack').hidden = !cities.length;
+    document.getElementById('hubBairroField').classList.toggle('hidden', !single);
+    if (single) {
+      const bairros = lhBairroOptionsFor(local, cities);
+      renderLhBairroMultiSelect(document.getElementById('hubBairros'), bairros, pruneSelectedBairros(filters, bairros));
+    } else filters.bairros = [];
+    const rows = filteredLhRows(filters, local);
+    document.getElementById('hubTitle').textContent = single ? cities[0] + ' · Bairros' : 'Volume por localidade';
+    const total = document.getElementById('hubTotal');
+    total.textContent = 'Ver BRs · ' + number(rows.length);
+    total.disabled = !rows.length;
+    document.getElementById('hubExport').disabled = !rows.length || !!lhExportWorker;
+    renderLhCityCards(lhLocationGroups(rows, single ? 'bairro' : 'city'), 'assigned', document.getElementById('hubCards'));
+    renderHubPage(0, rows);
+  }
+
+  let hubPage = 0;
+  function renderHubPage(page, rows = filteredLhRows(state.hub)) {
+    const size = 100;
+    hubPage = Math.max(0, Math.min(page, Math.ceil(rows.length / size) - 1));
+    const start = hubPage * size;
+    const end = Math.min(start + size, rows.length);
+    document.getElementById('hubPrev').disabled = !start;
+    document.getElementById('hubNext').disabled = end === rows.length;
+    document.getElementById('hubRange').textContent = rows.length
+      ? `${number(start + 1)} a ${number(end)} de ${number(rows.length)}` : '0 BRs';
+    const list = document.getElementById('hubList');
+    list.innerHTML = rows.slice(start, end).map(row => `<tr>
+      <td>${html(brOf(row))}</td><td>${html(cepOf(row))}</td>${geoCells(row)}
+      <td>${html(value(row, 'driverId'))}</td><td>${html(value(row, 'driver'))}</td>
+      <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row))}</td>
+    </tr>`).join('') || '<tr><td colspan="9">Nenhuma BR atribuída para os filtros selecionados.</td></tr>';
+    list.closest('.table-wrap').scrollTop = 0;
   }
 
   function renderLhTable() {
@@ -4048,6 +4102,7 @@
     renderManualCepRegistry();
     renderStatusDashboard();
     if (activeViewId() === 'lh-table') renderLhTable();
+    if (activeViewId() === 'hub-assigned') renderHub();
     renderTables(stats);
     renderDamageView();
     if (activeViewId() === 'route') renderRouteCalculator();
@@ -4745,23 +4800,26 @@
   }
 
   let lhExportWorker = null;
-  function exportLhTable() {
+  function exportLhTable(hub = false) {
     if (lhExportWorker) return;
-    const rows = filteredLhRows(state.lhTable);
+    const rows = filteredLhRows(hub ? state.hub : state.lhTable);
     if (!rows.length) return;
-    const btn = els.lhExportBtn;
-    const filename = 'Tabela-LH-' + state.lhTable.status + '.xlsx';
+    const btn = hub ? document.getElementById('hubExport') : els.lhExportBtn;
+    const filename = hub ? 'Hub-Atribuidos.xlsx' : 'Tabela-LH-' + state.lhTable.status + '.xlsx';
+    const sheetName = hub ? 'Hub Atribuídos' : 'Tabela LH';
     btn.disabled = true;
     btn.querySelector('span').textContent = 'Gerando Excel…';
     function finish(error) {
       lhExportWorker?.terminate();
       lhExportWorker = null;
       btn.querySelector('span').textContent = 'Exportar Excel';
-      btn.disabled = !filteredLhRows(state.lhTable).length;
-      if (error) alert('Não foi possível exportar a Tabela LH. ' + error);
+      btn.disabled = !filteredLhRows(hub ? state.hub : state.lhTable).length;
+      if (hub && activeViewId() === 'lh-table') els.lhExportBtn.disabled = !filteredLhRows(state.lhTable).length;
+      if (!hub && activeViewId() === 'hub-assigned') document.getElementById('hubExport').disabled = !filteredLhRows(state.hub).length;
+      if (error) alert('Não foi possível exportar ' + sheetName + '. ' + error);
     }
     try {
-      lhExportWorker = new Worker('bipagem-worker.js?v=lhgeo1');
+      lhExportWorker = new Worker('bipagem-worker.js?v=hub-atr1');
       lhExportWorker.onerror = () => finish('Confira a conexão e tente novamente.');
       lhExportWorker.onmessage = ({data}) => {
         if (data.error) return finish(data.error);
@@ -4779,7 +4837,7 @@
         fields.splice(4, 1, lhDistrictName(loc) || loc.district, loc.neighborhood, loc.origin);
         return fields;
       });
-      lhExportWorker.postMessage({exportRows, sheetName: 'Tabela LH'});
+      lhExportWorker.postMessage({exportRows, sheetName});
     } catch (error) { finish(error.message); }
   }
 
@@ -4908,6 +4966,12 @@
 
       const place = event.target.closest('[data-lh-place]');
       if (place) {
+        if (place.closest('#hub-assigned')) {
+          Object.assign(state.hub, {cities:place.dataset.lhPlace ? [place.dataset.lhPlace] : [], bairros:[], bairro:''});
+          renderHub();
+          document.getElementById('hub-assigned').scrollIntoView({block:'start'});
+          return;
+        }
         Object.assign(state.lhTable, {cities:place.dataset.lhPlace ? [place.dataset.lhPlace] : [], bairros:[], bairro:'', district:''});
         renderLhTable();
         els.lhTableView.scrollIntoView({block:'start'});
@@ -4917,6 +4981,10 @@
       if (openButton) {
         const filter = JSON.parse(openButton.dataset.open);
         if (openButton.closest('#lh-table')) filter.fromLh = true;
+        if (openButton.closest('#hub-assigned')) {
+          openDetails({...filter, fromLh:true, fromHub:true}, filter.bairro || filter.city || 'Hub Atribuídos');
+          return;
+        }
         if (filter.tracking) {
           const tracking = filter.tracking;
           state.currentFilter = { ...filter, kind: filter.kind || 'all' };
@@ -5046,7 +5114,21 @@
       setRouteCities(cityGroups.map(group => group.name));
     });
     els.routeClearBtn.addEventListener('click', () => setRouteCities([]));
-    els.lhExportBtn.addEventListener('click', exportLhTable);
+    els.lhExportBtn.addEventListener('click', () => exportLhTable());
+    const hubMode = document.getElementById('hubMode');
+    hubMode.innerHTML = document.getElementById('lhGeoMode').innerHTML;
+    hubMode.onchange = () => { state.hub.mode = hubMode.value; renderHub(); };
+    document.getElementById('hubDistrict').onchange = event => {
+      Object.assign(state.hub, {district:event.target.value, cities:[], bairros:[]});
+      renderHub();
+    };
+    document.getElementById('hubReset').onclick = () => {
+      state.hub = { cities: [], bairros: [], status: 'assigned' };
+      renderHub();
+    };
+    document.getElementById('hubPrev').onclick = () => renderHubPage(hubPage - 1);
+    document.getElementById('hubNext').onclick = () => renderHubPage(hubPage + 1);
+    document.getElementById('hubExport').onclick = () => exportLhTable(true);
     for (const [id, key] of [['lhDistrict','district'],['lhGeoMode','mode']]) {
       document.getElementById(id).addEventListener('change', event => {
         state.lhTable[key] = event.target.value;
@@ -5271,13 +5353,14 @@
     const nextId = validViewId(id);
     document.querySelectorAll('.view').forEach(view => view.classList.toggle('active', view.id === nextId));
     document.querySelectorAll('.nav-button').forEach(button => button.classList.toggle('active', button.dataset.view === nextId));
-    els.statusToggle?.classList.toggle('active', ['lh-table', 'received', 'soc-lh'].includes(nextId));
+    const statusView = ['lh-table', 'hub-assigned', 'received', 'soc-lh'].includes(nextId);
+    els.statusToggle?.classList.toggle('active', statusView);
 
     const active = document.querySelector(`.nav-button[data-view="${nextId}"] span`);
     document.getElementById('viewTitle').textContent = active ? active.textContent : 'Dashboard';
     setToolsOpen(['history', 'search'].includes(nextId));
     setMonitoringOpen(['received', 'assigned', 'soc-lh', 'on-hold'].includes(nextId));
-    setStatusOpen(['lh-table', 'received', 'soc-lh'].includes(nextId));
+    setStatusOpen(statusView);
     if (els.emptyState) els.emptyState.classList.toggle('hidden', (state.stats?.total || 0) > 0);
     if (options.persist !== false) rememberViewId(nextId);
     conference.render();
@@ -5285,6 +5368,7 @@
     if (nextId === 'assigned') renderAssignedMonitor();
     if (nextId === 'soc-lh') renderSocLhMonitor();
     if (nextId === 'lh-table') renderLhTable();
+    if (nextId === 'hub-assigned') renderHub();
     if (nextId === 'route') renderRouteCalculator();
     if (nextId === 'on-hold') renderOnHoldMonitor();
     if (nextId === 'manager') refreshManagerSummaryNow();
