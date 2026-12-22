@@ -225,7 +225,6 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
     }catch(error){finish(error.message);}
   }
   function render(){
-    if($('avCount')) $('avCount').textContent=number(labels.size);
     const view=active();
     if(!['avulsos','bipagem'].includes(view) || !key) return;
     if(view!==lastView){lastView=view;page=0;report='';}
@@ -398,5 +397,5 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
     });
   }
   window.addEventListener('online',()=>synchronize());
-  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,count:()=>labels.size};
+  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,isAvulso:br=>labels.has(br)};
 }

@@ -1570,6 +1570,11 @@
     },
     refresh: () => {
       if (!appStarted) return;
+      refreshAvulsoCard();
+      if (els.modal.open && state.currentFilter?.avulsos) {
+        state.currentRows = filteredRows(state.currentFilter);
+        renderModalFilterOptions();
+      }
       if (els.modal.open) renderModalRows();
       if (activeViewId() === 'received') renderReceivedMonitor();
       if (activeViewId() === 'soc-lh') renderSocLhMonitor();
@@ -2193,6 +2198,7 @@
 
   function rowMatches(row, filter) {
     const status = statusOf(row);
+    if (filter.avulsos && !conference.isAvulso(brOf(row))) return false;
     if (filter.tracking && value(row, 'tracking') !== filter.tracking) return false;
     if (filter.kind === 'notDelivered' && status === 'Delivered') return false;
     if (filter.kind === 'Hub_Received' && !isReceived(status)) return false;
@@ -2412,6 +2418,13 @@
     return low(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
 
+  const avulsoFilter = {kind:'Hub_Received', avulsos:true};
+
+  function refreshAvulsoCard() {
+    const counter = document.getElementById('avCount');
+    if (counter) counter.textContent = number(filteredRows(avulsoFilter).length);
+  }
+
   function renderKpis(stats) {
     const items = [
       ['Total', stats.total, 'Todos os pacotes', 'all'],
@@ -2431,7 +2444,8 @@
           <small>${html(hint)}</small>
         </button>
       </article>
-    `).join('') + `<article class="kpi"><button type="button" data-view-jump="avulsos"><span>Avulsos</span><strong id="avCount">${number(conference.count())}</strong><small>BRs cadastradas</small></button></article>`;
+    `).join('') + `<article class="kpi"><button type="button" data-open='${html(JSON.stringify(avulsoFilter))}'><span>Avulsos</span><strong id="avCount"></strong><small>Somente Received</small></button></article>`;
+    refreshAvulsoCard();
   }
 
   function renderGoals(stats) {
@@ -4980,6 +4994,10 @@
       const openButton = event.target.closest('[data-open]');
       if (openButton) {
         const filter = JSON.parse(openButton.dataset.open);
+        if (filter.avulsos) {
+          openDetails(filter, 'Avulsos em Received');
+          return;
+        }
         if (openButton.closest('#lh-table')) filter.fromLh = true;
         if (openButton.closest('#hub-assigned')) {
           openDetails({...filter, fromLh:true, fromHub:true}, filter.bairro || filter.city || 'Hub Atribuídos');
