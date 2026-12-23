@@ -200,7 +200,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       if(error) alert('Não foi possível gerar a planilha. '+error);
     };
     try{
-      exportWorker=new Worker('bipagem-worker.js?v=lh1217excel');
+      exportWorker=new Worker('bipagem-worker.js?v=lh-cep1709-av2');
       const btn=$('bipagem').querySelector('[data-cmd="export"]');
       btn.disabled=true;
       btn.lastChild.textContent='Gerando Excel…';
@@ -351,7 +351,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
         const json=files.filter(f=>/\.json$/i.test(f.name));
         const sheets=await prepare(files.filter(f=>!json.includes(f)));
         const {events,skipped}=await new Promise((resolve,reject)=>{
-          const w=new Worker('bipagem-worker.js');
+          const w=new Worker('bipagem-worker.js?v=lh-cep1709-av2');
           w.onmessage=({data})=>{w.terminate();data.error?reject(Error(data.error)):resolve(data);};
           w.onerror=()=>{w.terminate();reject(Error('Falha ao processar o arquivo.'));};
           w.postMessage({files:[...sheets.files,...json],day});
@@ -397,5 +397,5 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
     });
   }
   window.addEventListener('online',()=>synchronize());
-  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,isAvulso:br=>labels.has(br)};
+  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,count:()=>labels.size,isAvulso:br=>labels.has(br)};
 }
