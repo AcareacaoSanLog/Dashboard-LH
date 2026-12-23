@@ -301,8 +301,13 @@
     const byCep=predict(postal,shared),guess=predict(postal,shared,coarse,fine);
     const old=!!row.__txfRowId && !row.geoVersion && !p && !row.Latitude;
     if(old && shared && postal && city===postal.cidade && label===postal.bairro) {city='';label='';}
+    // A generic CEP note is not a neighborhood. For shared codes prefer BR-level evidence.
+    const validLabel=value=>/^(SEM BAIRRO|CEP GERAL\b.*)$/.test(norm(value))?'':value;
     const srcCity=manual?.cidade || (city==='Sem cidade'?'':city);
-    const srcLabel=manual?.bairro || (label==='Sem bairro'?'':label);
+    const direct=validLabel(label);
+    const manualLabel=validLabel(manual?.bairro);
+    const preferBR=shared && norm(srcCity)==='TEIXEIRA DE FREITAS';
+    const srcLabel=preferBR ? direct : manualLabel || direct;
     const source=separate(srcCity||byCep.city||guess.city,srcLabel);
     const mismatch=(a,b)=>a && b && norm(a)!==norm(b);
     const conflict=!!(mismatch(byCep.city,guess.city)||mismatch(source.city,guess.city)||
@@ -311,10 +316,10 @@
     let neighborhood=(source.district?source.bairro:srcLabel) || (!conflict && guess.bairro) || '';
     const teixeira=norm(source.city)==='TEIXEIRA DE FREITAS';
     const fromHistory=window.TXF_CEP_ESTIMATES?.has(cep) && !srcLabel && !manual && !fine && !coarse;
-    const estimate=teixeira && !conflict && !district && (!neighborhood || fromHistory) && !manual &&
-      norm(postal?.cidade)===norm(source.city) && (postal.bairro || historical.get(cep));
+    const estimate=teixeira && !conflict && !district && (!neighborhood || fromHistory) && (!manual || preferBR) &&
+      norm(postal?.cidade)===norm(source.city) && (manualLabel || postal.bairro || historical.get(cep));
     if(estimate) neighborhood=estimate;
-    const origin=estimate?(postal.bairro && !fromHistory?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':
+    const origin=estimate?(manualLabel || (postal.bairro && !fromHistory)?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual && !preferBR?'CEP manual':srcLabel?'Planilha':
       fine?'80 m':coarse?'160 m':byCep.city?'CEP':'Sem referência';
     const result={city:source.city || 'Sem cidade',district,neighborhood,
       bairro:[district,neighborhood].filter(Boolean).join(' / ')||'Sem bairro',

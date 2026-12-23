@@ -430,14 +430,29 @@
     return digits ? digits.padStart(8, '0').slice(-8) : '';
   }
 
+  // Only migrate the exact LH entries reviewed in the December export.
+  const reviewedManual = {
+    '45985090': ['Califórnia 2', '2026-07-10T17:16:10.042Z'],
+    '45985116': ['CEP geral, podendo ter cliente que de santo antonio', '2026-08-17T22:44:18.631Z'],
+    '45986330': ['Universitário', '2026-08-15T20:47:53.027Z'],
+    '45987634': ['Caminho do Mar', '2026-09-05T14:49:39.497Z'],
+    '45990468': ['Mirante do Rio', '2026-08-02T19:14:57.301Z'],
+    '45993132': ['Redenção', '2026-08-27T12:46:08.314Z']
+  };
+
   function normalizeManualCepRegistry(registry) {
     return Object.fromEntries(Object.entries(registry || {}).map(([cep, item]) => {
       const digits = normalizeCepDigits(cep || item?.cep);
       if (!digits) return null;
+      const cidade = clean(item?.cidade || item?.city);
+      const bairro = clean(item?.bairro || item?.district);
+      const review = reviewedManual[digits];
+      const migrate = review && cidade === 'Teixeira de Freitas' && bairro === review[0]
+        && item?.updatedAt === review[1] && cepMap[digits]?.bairro;
       return [digits, {
         cep: digits,
-        cidade: clean(item?.cidade || item?.city),
-        bairro: clean(item?.bairro || item?.district),
+        cidade,
+        bairro: migrate || bairro,
         createdAt: item?.createdAt || new Date().toISOString(),
         updatedAt: item?.updatedAt || item?.createdAt || new Date().toISOString()
       }];
@@ -1282,7 +1297,14 @@
   }
 
   function mergeManualCepRegistries(...registries) {
-    return normalizeManualCepRegistry(Object.assign({}, ...registries.map(registry => registry || {})));
+    const merged = {};
+    for (const registry of registries) {
+      for (const [cep, item] of Object.entries(normalizeManualCepRegistry(registry))) {
+        const prior = merged[cep];
+        if (!prior || !(Date.parse(prior.updatedAt) > Date.parse(item.updatedAt))) merged[cep] = item;
+      }
+    }
+    return merged;
   }
 
   async function fetchLatestCloudPayload() {
