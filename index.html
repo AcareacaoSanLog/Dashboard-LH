@@ -3,30 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=lh-cep1709-av2">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; worker-src 'self' blob:; connect-src 'self' https://ionlbxgwaqyracpztoiv.supabase.co wss://ionlbxgwaqyracpztoiv.supabase.co; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>TORRE DE CONTROLE TXF</title>
+  <link rel="stylesheet" href="styles.css?v=geo-139-1">
 </head>
-<body class="offline-mode auth-checking auth-locked">
-  <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
+<body class="auth-locked auth-checking">
+  <section class="auth-screen" id="authScreen">
     <form class="auth-card" id="authForm">
-      <div class="auth-brand">
-        <p class="eyebrow">Operação LH TXF</p>
-        <h1>DASHBOARD LH TXF</h1>
-        <span>Entre com o email geral autorizado no Supabase.</span>
+      <div class="brand auth-brand">
+        <div class="brand-mark shopee-xpress"><strong>SANLOG</strong></div>
+        <div>
+          <h1>TORRE DE CONTROLE TXF</h1>
+          <p>Acesso restrito à equipe autorizada.</p>
+        </div>
       </div>
       <label>
-        Email
-        <input id="authEmail" type="email" autocomplete="username" placeholder="email geral" required>
+        <span>E-mail</span>
+        <input id="authEmail" type="email" autocomplete="email" required>
       </label>
       <label>
-        Senha
-        <input id="authPassword" type="password" autocomplete="current-password" placeholder="senha" required>
+        <span>Senha</span>
+        <input id="authPassword" type="password" autocomplete="current-password" required>
       </label>
       <button class="import-button auth-submit" type="submit">
         <i data-lucide="log-in"></i>
         <span>Entrar</span>
       </button>
-      <p class="auth-message" id="authMessage"></p>
+      <p class="auth-message" id="authMessage">Entre com o login liberado no Supabase.</p>
     </form>
   </section>
 
@@ -37,41 +41,33 @@
           <strong>SANLOG</strong>
         </button>
         <div>
-          <h1>DASHBOARD LH TXF</h1>
-          <p>Rotas e status dos pedidos</p>
+          <h1>TORRE DE CONTROLE TXF</h1>
+          <p>Gestão Operacional Shopee</p>
         </div>
       </div>
 
-      <nav class="nav">
-        <button class="nav-button active" data-view="dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
+      <button type="button" class="mobile-nav-toggle icon-button" id="mobileNavToggle" aria-label="Menu de navegação" aria-controls="mainNav" aria-expanded="false"><i data-lucide="menu"></i></button>
+      <nav class="nav" id="mainNav">
+        <button class="nav-button active" data-view="dashboard"><i data-lucide="layout-dashboard"></i><span>🏠 Dashboard</span></button>
         <button class="nav-button tool-toggle" type="button" id="monitorToggle" aria-expanded="false">
           <i data-lucide="boxes"></i><span>📦 Monitoramento</span><i data-lucide="chevron-down"></i>
         </button>
         <div class="tools-menu" id="monitorMenu">
           <button class="nav-button sub" data-view="received"><i data-lucide="package-open"></i><span>📥 Received</span></button>
-          <button class="nav-button sub" data-view="assigned"><i data-lucide="tags"></i><span>🏷️ Assigned</span></button>
+          <button class="nav-button sub" data-view="assigned"><i data-lucide="tags"></i><span>🏷️ Hub Atribuído</span></button>
           <button class="nav-button sub" data-view="soc-lh"><i data-lucide="truck"></i><span>🚚 SOC LH</span></button>
           <button class="nav-button sub" data-view="on-hold"><i data-lucide="octagon-pause"></i><span>⛔ OnHold</span></button>
         </div>
-        <button class="nav-button" data-view="columns"><i data-lucide="columns-3"></i><span>Colunas</span><b id="columnBadge" class="hidden">0</b></button>
-        <button class="nav-button tool-toggle" type="button" id="statusToggle" aria-expanded="false">
-          <i data-lucide="list-checks"></i><span>Status</span><i data-lucide="chevron-down"></i>
-        </button>
-        <div class="tools-menu" id="statusMenu">
-          <button class="nav-button sub" data-view="lh-table"><i data-lucide="table-2"></i><span>Tabela LH</span></button>
-          <button class="nav-button sub" data-view="hub-assigned"><i data-lucide="tags"></i><span>Hub Atribuídos</span></button>
-          <button class="nav-button sub" data-view="received"><i data-lucide="package-open"></i><span>Hub Received</span></button>
-          <button class="nav-button sub" data-view="soc-lh"><i data-lucide="truck"></i><span>SOC LH</span></button>
-        </div>
+        <button class="nav-button" data-view="columns"><i data-lucide="columns-3"></i><span>📋 Colunas</span><b id="columnBadge" class="hidden">0</b></button>
         <button class="nav-button" data-view="mission"><i data-lucide="target"></i><span>🎯 Missão do dia</span><b id="missionBadge">0</b></button>
-        <button class="nav-button" data-view="route"><i data-lucide="route"></i><span>Calcular rota</span></button>
+        <button class="nav-button" data-view="route"><i data-lucide="route"></i><span>🧭 Calcular rota</span></button>
         <button class="nav-button" data-view="quality"><i data-lucide="shield-alert"></i><span>🛡️ Qualidade</span><b id="qualityBadge">0</b></button>
-        <button class="nav-button" data-view="manager"><i data-lucide="briefcase-business"></i><span>Gestor</span></button>
-        <button class="nav-button" data-view="damage"><i data-lucide="triangle-alert"></i><span>Avarias</span></button>
-        <button class="nav-button" data-view="avulsos"><i data-lucide="package-plus"></i><span>Avulsos</span></button>
-        <button class="nav-button" data-view="bipagem"><i data-lucide="scan-barcode"></i><span>Conferência Bipagem</span></button>
-        <button class="nav-button" data-view="cities"><i data-lucide="map-pin"></i><span>Cidades</span></button>
-        <button class="nav-button" data-view="drivers"><i data-lucide="truck"></i><span>Drivers</span></button>
+        <button class="nav-button" data-view="manager"><i data-lucide="briefcase-business"></i><span>👤 Gestor</span></button>
+        <button class="nav-button" data-view="damage"><i data-lucide="triangle-alert"></i><span>⚠️ Avarias</span></button>
+        <button class="nav-button" data-view="avulsos"><i data-lucide="package-plus"></i><span>📦 Avulsos</span></button>
+        <button class="nav-button" data-view="bipagem"><i data-lucide="scan-line"></i><span>Conferência Bipagem</span></button>
+        <button class="nav-button" data-view="cities"><i data-lucide="map-pin"></i><span>📍 Cidades</span></button>
+        <button class="nav-button" data-view="drivers"><i data-lucide="truck"></i><span>🚚 Drivers</span></button>
         <button class="nav-button tool-toggle" type="button" id="toolsToggle" aria-expanded="false">
           <i data-lucide="wrench"></i><span>🛠️ Ferramentas</span><i data-lucide="chevron-down"></i>
         </button>
@@ -84,7 +80,7 @@
       <div class="sidebar-status">
         <span class="status-dot"></span>
         <div>
-          <strong id="lastUpdate">Aguardando importação</strong>
+          <strong id="lastUpdate" title="Horário da importação da expectativa">Aguardando importação</strong>
           <small><span id="cepCount">0</span> CEPs mapeados</small>
         </div>
       </div>
@@ -93,15 +89,15 @@
     <main class="main">
       <header class="topbar">
         <div>
-          <p class="eyebrow">Operação LH TXF</p>
-          <h2 id="viewTitle">Dashboard</h2>
+          <p class="eyebrow">Operação TXF</p>
+          <h2 id="viewTitle">🏠 Dashboard</h2>
         </div>
         <div class="top-actions">
-          <button class="icon-button" id="loadCloudBtn" title="Carregar última LH salva neste navegador" aria-label="Carregar última LH salva neste navegador">
-            <i data-lucide="folder-open"></i>
+          <button class="icon-button" id="loadCloudBtn" title="Carregar última importação salva na nuvem" aria-label="Carregar última importação salva na nuvem">
+            <i data-lucide="cloud-download"></i>
           </button>
-          <button class="icon-button" id="saveCloudBtn" title="Salvar LH atual neste navegador" aria-label="Salvar LH atual neste navegador">
-            <i data-lucide="save"></i>
+          <button class="icon-button" id="saveCloudBtn" title="Salvar importação atual na nuvem" aria-label="Salvar importação atual na nuvem">
+            <i data-lucide="cloud-upload"></i>
           </button>
           <button class="icon-button" id="copySummaryBtn" title="Copiar resumo executivo" aria-label="Copiar resumo executivo">
             <i data-lucide="clipboard-copy"></i>
@@ -116,20 +112,26 @@
           <button class="icon-button hidden" id="logoutBtn" title="Sair" aria-label="Sair">
             <i data-lucide="log-out"></i>
           </button>
+          <button class="import-button" id="trackingLocationImportBtn" type="button" title="Importar CSV, Excel ou ZIP para completar cidades e bairros">
+            <i data-lucide="map-pin"></i>
+            <span>Rastreio cidades</span>
+          </button>
+          <input class="hidden" id="trackingLocationFileInput" type="file" accept=".csv,.xlsx,.xls,.zip,application/zip,application/x-zip-compressed">
           <label class="import-button" id="dropZone">
-            <i data-lucide="file-up"></i>
-            <span>Importar LH do dia</span>
+            <i data-lucide="upload-cloud"></i>
+            <span>Importar expectativa do dia</span>
             <input id="fileInput" type="file" multiple accept=".csv,.xlsx,.xls,.zip">
           </label>
         </div>
       </header>
 
-      <div class="cloud-status" id="cloudStatus">Offline: aguardando LH do dia</div>
+      <div class="cloud-status" id="cloudStatus">Nuvem: aguardando dados</div>
+      <p class="muted" id="driverDirectoryNotice" role="status" hidden>Cadastro de motoristas indisponível. Os nomes exibidos vêm da expectativa.</p>
 
       <section class="notice" id="emptyState">
         <div>
-          <strong>Importe a LH do dia para iniciar.</strong>
-          <span>O dashboard identifica status, tracking, CEP, cidade, bairro e driver automaticamente.</span>
+          <strong>Importe uma planilha para iniciar.</strong>
+          <span>O app identifica colunas de status, tracking, CEP, cidade, bairro e driver automaticamente.</span>
         </div>
       </section>
 
@@ -204,8 +206,8 @@
             </div>
             <div id="priorityList" class="stack-list"></div>
             <div class="panel-subhead">
-              <h3>🏷️ BRs em Hub Assigned por cidade</h3>
-              <button class="text-button" data-filter="Hub_Assigned">Abrir Assigned</button>
+              <h3>🏷️ BRs em Hub Atribuído por cidade</h3>
+              <button class="text-button" data-filter="Hub_Assigned">Abrir Hub Atribuído</button>
             </div>
             <div id="assignedRadar" class="city-radar"></div>
           </section>
@@ -228,8 +230,6 @@
         </section>
       </section>
 
-      <section class="view cf" id="avulsos"></section>
-      <section class="view cf" id="bipagem"></section>
       <section class="view" id="columns">
         <section class="panel">
           <div class="panel-head">
@@ -346,7 +346,7 @@
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Cidade/Bairro</th><th>Total</th><th>Delivered</th><th>Received</th><th>Assigned</th><th>Delivering</th><th>SOC LH</th><th>OnHold</th><th>Pendentes</th><th></th></tr>
+                  <tr><th>Cidade/Bairro</th><th>Total</th><th>Delivered</th><th>Received</th><th>Hub Atribuído</th><th>Delivering</th><th>SOC LH</th><th>OnHold</th><th>Pendentes</th><th></th></tr>
                 </thead>
                 <tbody id="routeBairroTable"></tbody>
               </table>
@@ -363,105 +363,9 @@
           <div class="table-wrap tall">
             <table>
               <thead>
-                <tr><th>Cidade</th><th>Total</th><th>Delivered</th><th>Received</th><th>Assigned</th><th>Delivering</th><th>SOC LH</th><th>OnHold</th><th>Pendentes</th><th></th></tr>
+                <tr><th>Cidade</th><th>Total</th><th>Delivered</th><th>Received</th><th>Hub Atribuído</th><th>Delivering</th><th>SOC LH</th><th>OnHold</th><th>Pendentes</th><th></th></tr>
               </thead>
               <tbody id="routeCityTable"></tbody>
-            </table>
-          </div>
-        </section>
-      </section>
-
-      <section class="view" id="hub-assigned">
-        <section class="filter-bar lh-filter-bar">
-          <div class="filter-field"><label for="hubMode">Referência</label><select id="hubMode"></select></div>
-          <div class="filter-field"><label for="hubDistrict">Distrito</label><select id="hubDistrict"></select></div>
-          <div class="filter-field lh-city-filter-field"><label>Localidade</label><div id="hubCities" class="city-multi-select"></div></div>
-          <div class="filter-field hidden" id="hubBairroField"><label>Bairro</label><div id="hubBairros" class="city-multi-select"></div></div>
-          <button id="hubReset" class="mini-button" title="Limpar filtros"><i data-lucide="filter-x"></i>Limpar</button>
-          <button id="hubExport" class="mini-button" disabled><i data-lucide="file-down"></i><span>Exportar Excel</span></button>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <h3 id="hubTitle">Volume por localidade</h3>
-            <button class="mini-button" data-lh-place="" id="hubBack" hidden>Ver todas as localidades</button>
-            <button class="mini-button" id="hubTotal" data-open='{"kind":"Hub_Assigned"}'></button>
-          </div>
-          <div class="lh-city-cards" id="hubCards"></div>
-        </section>
-        <section class="panel">
-          <div class="panel-head">
-            <h3>BRs atribuídas</h3>
-            <div class="hub-pages">
-              <span id="hubRange" aria-live="polite"></span>
-              <button class="mini-button" id="hubPrev" title="Página anterior" aria-label="Página anterior"><i data-lucide="chevron-left"></i></button>
-              <button class="mini-button" id="hubNext" title="Próxima página" aria-label="Próxima página"><i data-lucide="chevron-right"></i></button>
-            </div>
-          </div>
-          <div class="table-wrap tall"><table><thead><tr><th>BR</th><th>CEP</th><th>Cidade</th><th>Distrito</th><th>Bairro</th><th>Referência</th><th>ID</th><th>Driver</th><th>Tratativa</th></tr></thead><tbody id="hubList"></tbody></table></div>
-        </section>
-      </section>
-
-      <section class="view" id="lh-table">
-        <div class="geo-strip">
-          <span id="geoState" role="status">Base de CEPs</span>
-          <button id="geoConnect" class="mini-button" hidden>Conectar Expectativa</button>
-          <button id="geoRefresh" class="mini-button" title="Atualizar referências geográficas" aria-label="Atualizar referências geográficas"><i data-lucide="refresh-cw"></i></button>
-          <span id="geoCoverage"></span>
-        </div>
-        <section class="filter-bar lh-filter-bar">
-          <div class="filter-field"><label for="lhGeoMode">Referência</label>
-            <select id="lhGeoMode"><option value="">Todas</option><option value="review">Para revisar</option>
-              <option value="estimate">Bairro estimado</option><option value="missing">Sem bairro</option><option>80 m</option><option>160 m</option><option>CEP</option><option>CEP manual</option><option>Planilha</option>
-            </select>
-          </div>
-          <div class="filter-field"><label for="lhDistrict">Distrito</label><select id="lhDistrict"></select></div>
-          <div class="filter-field lh-city-filter-field">
-            <label>Localidade</label>
-            <div id="lhCityFilter" class="city-multi-select"></div>
-          </div>
-          <div class="filter-field lh-bairro-filter-field hidden" id="lhBairroFilterField">
-            <label>Bairro</label>
-            <div id="lhBairroFilter" class="city-multi-select"></div>
-          </div>
-          <div class="filter-field">
-            <label>Status</label>
-            <select id="lhStatusFilter">
-              <option value="all">Todos</option>
-              <option value="received">Hub Received</option>
-              <option value="soc-lh">SOC LH</option>
-            </select>
-          </div>
-          <button id="lhExportBtn" class="mini-button" disabled>
-            <i data-lucide="file-down"></i><span>Exportar Excel</span>
-          </button>
-        </section>
-        <div class="route-summary lh-summary" id="lhSummary"></div>
-
-        <section class="panel">
-          <div class="panel-head">
-            <h3 id="lhCardsTitle">Volume por localidade</h3>
-            <button class="mini-button" id="lhBack" data-lh-place="" hidden>Ver todas as localidades</button>
-          </div>
-          <div id="lhCityCards" class="lh-city-cards"></div>
-        </section>
-
-        <section class="panel preview-panel">
-          <div class="panel-head">
-            <h3>Consolidado LH</h3>
-          </div>
-          <div class="table-wrap tall lh-table-wrap">
-            <table class="lh-city-table">
-              <thead>
-                <tr>
-                  <th>Localidade</th>
-                  <th class="lh-number-head lh-received-col">Hub Received</th>
-                  <th class="lh-number-head lh-soc-col">SOC LH</th>
-                  <th class="lh-number-head">Total LH</th>
-                  <th class="lh-action-head"></th>
-                </tr>
-              </thead>
-              <tbody id="lhCityTable"></tbody>
-              <tfoot id="lhCityFooter"></tfoot>
             </table>
           </div>
         </section>
@@ -473,7 +377,7 @@
           <div class="received-controls">
             <label>
               <span>Cidade</span>
-              <div id="receivedCityFilter" class="city-multi-select"></div>
+              <select id="receivedCityFilter"></select>
             </label>
             <label>
               <span>Bairro</span>
@@ -498,7 +402,7 @@
 
       <section class="view" id="assigned">
         <section class="panel">
-          <div class="panel-head"><h3>🏷️ BRs em Assigned por cidade/bairro</h3></div>
+          <div class="panel-head"><h3>🏷️ BRs em Hub Atribuído por cidade/bairro</h3></div>
           <div class="assigned-controls">
             <label>
               <span>Cidade</span>
@@ -531,7 +435,7 @@
           <div class="received-controls soclh-controls">
             <label>
               <span>Cidade</span>
-              <div id="socLhCityFilter" class="city-multi-select"></div>
+              <select id="socLhCityFilter"></select>
             </label>
             <label>
               <span>Bairro</span>
@@ -630,7 +534,131 @@
         </div>
       </section>
 
+      <section class="view" id="avulsos">
+        <div class="damage-grid">
+          <section class="panel">
+            <div class="panel-head"><h3>📦 Gerenciar BRs avulsas</h3></div>
+            <form class="damage-form" id="avulsoForm">
+              <label>
+                <span>BR do pacote</span>
+                <input id="avulsoTracking" type="text" placeholder="Ex.: BR123456789" autocomplete="off">
+              </label>
+              <label>
+                <span>BRs em massa</span>
+                <textarea id="avulsoBulkTrackings" rows="5" placeholder="Cole várias BRs aqui, uma por linha"></textarea>
+              </label>
+              <div class="damage-preview">
+                <span>CEP da BR</span>
+                <strong id="avulsoCepPreview">Digite a BR</strong>
+                <span>Cidade</span>
+                <strong id="avulsoCityPreview">Digite a BR</strong>
+                <span>Bairro</span>
+                <strong id="avulsoBairroPreview">Digite a BR</strong>
+              </div>
+              <div class="avulso-actions">
+                <button class="import-button damage-submit" type="submit"><i data-lucide="plus"></i>Adicionar BRs</button>
+                <button class="text-button danger" id="removeAvulsosBtn" type="button"><i data-lucide="circle-minus"></i>Remover avulsos</button>
+              </div>
+              <p class="muted" id="avulsoMessage" aria-live="polite">0 BRs cadastradas.</p>
+            </form>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head avulso-list-head">
+              <div><h3>📋 BRs avulsas cadastradas</h3><small id="avulsoCount">0 cadastradas</small></div>
+              <button class="text-button danger" id="removeAllAvulsosBtn" type="button" disabled><i data-lucide="list-minus"></i>Remover todos os avulsos</button>
+            </div>
+            <label class="avulso-search">
+              <span>Buscar BR</span>
+              <input id="avulsoSearch" type="search" placeholder="Digite a BR">
+            </label>
+            <div class="table-wrap tall"><table><thead><tr><th>BR</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Classificação</th><th>Status na expectativa</th><th>Data de cadastro</th><th></th></tr></thead><tbody id="avulsoTable"></tbody></table></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="bipagem">
+        <section class="panel">
+          <div class="panel-head avulso-list-head">
+            <div><h3>Conferência de bipagem</h3><small>CSV, Excel, ZIP de planilhas ou JSON unificado SanLog</small></div>
+            <button class="import-button" id="scanImportBtn" type="button" disabled><i data-lucide="upload"></i>Importar bipagem</button>
+            <input class="hidden" id="scanFileInput" type="file" accept=".csv,.xlsx,.xls,.zip,.json">
+          </div>
+          <div id="scanJsonControls" class="avulso-actions hidden">
+            <label class="avulso-search"><span>Dia do relatório SanLog</span><select id="scanJsonDay"></select></label>
+            <button class="text-button" id="scanJsonApply" type="button">Conferir dia</button>
+            <button class="icon-button" id="scanJsonCancel" type="button" title="Fechar relatório" aria-label="Fechar relatório"><i data-lucide="x"></i></button>
+          </div>
+          <p class="muted" id="scanMessage" role="status"></p>
+          <div id="scanResults" class="hidden">
+            <label class="avulso-search"><span>Resultado</span><select id="scanFilter"></select></label>
+            <div class="table-wrap tall"><table><thead><tr><th>BR</th><th>Status do arquivo</th><th>Operador</th><th>Status na expectativa</th><th>Tratativa da expectativa</th><th>Resultado da conferência</th><th id="scanHistoryHead" class="hidden">Histórico do arquivo</th></tr></thead><tbody id="scanRows"></tbody></table></div>
+            <div class="panel-head avulso-list-head">
+              <small id="scanPage"></small>
+              <div>
+                <button class="mini-button" id="scanPrev" type="button" title="Página anterior" aria-label="Página anterior"><i data-lucide="chevron-left"></i></button>
+                <button class="mini-button" id="scanNext" type="button" title="Próxima página" aria-label="Próxima página"><i data-lucide="chevron-right"></i></button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <details class="panel">
+          <summary>Aguardando BR na expectativa de hoje (<span id="waitingScanCount">0</span>)</summary>
+          <label class="avulso-search"><span>Buscar BR ou operador</span><input id="waitingScanSearch" type="search" autocomplete="off"></label>
+          <div class="table-wrap tall"><table><thead><tr><th>BR</th><th>Bipagem pendente</th><th>Ação</th></tr></thead><tbody id="waitingScanRows"></tbody></table></div>
+        </details>
+        <section class="panel">
+          <div class="panel-head avulso-list-head">
+            <div><h3>Bipagens na expectativa atual</h3><small id="activeScanCount"></small></div>
+            <button class="text-button danger" id="clearScansBtn" type="button" disabled><i data-lucide="list-minus"></i>Remover bipagens importadas</button>
+          </div>
+          <label class="avulso-search"><span>Buscar BR, status ou operador</span><input id="activeScanSearch" type="search" autocomplete="off"></label>
+          <div class="table-wrap tall"><table><thead><tr><th>BR</th><th>Status na expectativa</th><th>Tratativa de bipagem</th><th>Ação</th></tr></thead><tbody id="activeScanRows"></tbody></table></div>
+        </section>
+      </section>
+
       <section class="view" id="cities">
+        <section class="panel tracking-location-import">
+          <div class="panel-head">
+            <div>
+              <h3>Adicionar rastreio por BR</h3>
+              <p class="muted">CSV, Excel ou ZIP com shipment_id (ou BR) e buyer_address_city_name; neighborhood é opcional. O mapa é reutilizado nas atualizações da expectativa do mesmo dia. Um novo arquivo de rastreio substitui o mapa do dia.</p>
+            </div>
+            <div class="tracking-location-actions">
+              <small id="trackingLocationCount">0 BRs no mapa desta expectativa</small>
+            </div>
+          </div>
+          <p class="muted" id="trackingLocationMessage" aria-live="polite">Importe a planilha auxiliar para preencher cidade e bairro pela BR.</p>
+        </section>
+
+        <section class="panel" id="geoPanel">
+          <div class="panel-head">
+            <div>
+              <h3>CEPs compartilhados</h3>
+              <small id="geoBase">Consultando referências…</small>
+              <progress id="geoProgress" max="139" value="0" aria-label="CEPs com referências" style="display:block;width:100%;accent-color:#10cfbc"></progress>
+              <small id="geoSync" role="status"></small>
+            </div>
+            <div class="avulso-actions">
+              <input id="geoFile" type="file" accept=".json" hidden>
+              <button type="button" class="text-button" id="geoLoad"><i data-lucide="folder-open"></i>Carregar referência</button>
+              <button type="button" class="text-button" id="geoLearn"><i data-lucide="refresh-cw"></i>Sincronizar</button>
+            </div>
+          </div>
+          <p class="muted" id="geoMessage" role="status"></p>
+          <p class="muted" id="geoFine" role="status"></p>
+          <div class="geo-controls">
+            <label>Conferência<select id="geoFilter"><option value="all">Todas as BRs</option><option value="forecast">Previsão sem rastreio</option><option value="guess">Com sugestão</option><option value="direct">Bairro informado</option><option value="conflict">Revisar divergências</option><option value="fine">Consenso em 80 m</option><option value="high">Alta confiança (95% ou mais)</option><option value="check">Conferir (85% a 94%)</option><option value="review">Revisar (70% a 84%)</option><option value="pending">Divergências sem predominância</option><option value="missing">Sem consenso</option><option value="invalid">Sem coordenadas válidas</option></select></label>
+            <label>Buscar<input type="search" id="geoSearch" placeholder="BR, CEP, cidade, distrito ou bairro"></label>
+            <span id="geoTotal" class="muted"></span>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>BR</th><th>CEP</th><th>Município</th><th>Distrito informado</th><th>Bairro informado</th><th>Distrito sugerido</th><th>Bairro sugerido</th><th>Referências</th></tr></thead><tbody id="geoRows"></tbody></table></div>
+          <div class="geo-paging">
+            <small id="geoPage"></small>
+            <button type="button" id="geoPrev" class="mini-button" aria-label="Página anterior" title="Página anterior"><i data-lucide="chevron-left"></i></button>
+            <button type="button" id="geoNext" class="mini-button" aria-label="Próxima página" title="Próxima página"><i data-lucide="chevron-right"></i></button>
+          </div>
+        </section>
         <div class="grid-2">
           <section class="panel">
             <div class="panel-head">
@@ -651,7 +679,7 @@
                 <input id="manualCepBairro" type="text" placeholder="Ex.: Centro" required>
               </label>
               <button class="import-button" type="submit">Salvar CEP</button>
-              <p class="muted" id="manualCepMessage">Os CEPs adicionados aqui ficam salvos neste navegador junto com o dashboard.</p>
+              <p class="muted" id="manualCepMessage">Os CEPs adicionados aqui ficam salvos na nuvem junto com o dashboard.</p>
             </form>
           </section>
 
@@ -673,7 +701,7 @@
       <section class="view" id="drivers">
         <section class="panel">
           <div class="panel-head"><h3>🚚 Drivers por status</h3></div>
-          <div class="table-wrap tall"><table><thead><tr><th>Driver</th><th>Delivered</th><th>Delivering</th><th>SOC LH</th><th>Received</th><th>Assigned</th><th>OnHold</th><th>Total</th><th></th></tr></thead><tbody id="driverTable"></tbody></table></div>
+          <div class="table-wrap tall"><table><thead><tr><th>Driver</th><th>Delivered</th><th>Delivering</th><th>SOC LH</th><th>Received</th><th>Hub Atribuído</th><th>OnHold</th><th>Total</th><th></th></tr></thead><tbody id="driverTable"></tbody></table></div>
         </section>
       </section>
 
@@ -751,21 +779,10 @@
 
   <script src="vendor/xlsx.full.min.js"></script>
   <script src="vendor/lucide.min.js"></script>
-  <script src="vendor/supabase.min.js"></script>
-  <script src="supabase-config.js"></script>
+  <script src="vendor/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0" crossorigin="anonymous" integrity="sha384-WNkkpSDVun++lc5olg6hk3UJoG6WIndnfdfLtjOTYBJYWqroRMUETn46wGgXAmM5"></script>
   <script src="cep-map.js?v=txf-bairros-1711"></script>
-  <script src="conferencia.js?v=lh-cep1709-av2"></script>
-  <dialog id="geoDialog">
-    <form id="geoForm">
-      <strong>Conectar à Expectativa</strong>
-      <label>E-mail<input id="geoEmail" type="email" required autocomplete="username"></label>
-      <label>Senha<input id="geoPass" type="password" required autocomplete="current-password"></label>
-      <span id="geoError" role="alert"></span>
-      <div class="geo-strip"><button class="mini-button" type="button" id="geoClose">Cancelar</button>
-        <button class="mini-button" id="geoSubmit" type="submit">Conectar</button></div>
-    </form>
-  </dialog>
-  <script src="lh-geo.js?v=txf-bairros-1711"></script>
+  <script src="geo.js?v=geo-distritos-1"></script>
   <script src="app.js?v=txf-bairros-1711"></script>
 </body>
 </html>
