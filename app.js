@@ -2370,6 +2370,7 @@
       byDeliveredCity: new Map(),
       byCityPending: new Map(),
       byRegion: new Map(),
+      holdDrivers: new Map(),
       byDriver: new Map()
     };
 
@@ -2389,7 +2390,17 @@
       }
       if (status === 'Delivering') stats.delivering += 1;
       if (status === 'SOC_LHTransported') stats.socLH += 1;
-      if (status === 'OnHold') stats.hold += 1;
+      if (status === 'OnHold') {
+        stats.hold += 1;
+        const info = driverInfo(row);
+        const id = info.id === '0' ? '' : info.id;
+        const name = /^(?:sem driver|sem entregador|n\/a|-+|0)$/i.test(driver) ? '' : driver.replace(/\s+/g, ' ');
+        const key = id ? 'id:' + id : 'name:' + normalizeTextKey(name);
+        const entry = stats.holdDrivers.get(key) || { id, name, count: 0 };
+        if (!entry.name && name) entry.name = name;
+        entry.count++;
+        stats.holdDrivers.set(key, entry);
+      }
       if (isReceived(status)) {
         stats.received += 1;
         bump(stats.byReceived, cityBairro);
@@ -2828,6 +2839,16 @@
       .sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b, 'pt-BR'))
       .map(([place, count]) => `• ${place}: ${qty(count)}`);
     const places = rankedLines([...stats.byAssignedPlace]);
+    const drivers = [...stats.holdDrivers.values()];
+    const names = new Map();
+    for (const {name} of drivers) bump(names, normalizeTextKey(name));
+    const holdLines = rankedLines(drivers.filter(d => d.name || d.id).map(({name,id,count}) => {
+      if (!name) return [`ID ${id}`, count];
+      const suffix = names.get(normalizeTextKey(name)) > 1 ? ` (${id ? 'ID ' + id : 'sem ID'})` : '';
+      return [name + suffix, count];
+    }));
+    const unknown = drivers.find(d => !d.name && !d.id);
+    if (unknown) holdLines.push(`• Sem entregador identificado: ${qty(unknown.count)}`);
     const neighborhoods = rankedLines(Array.from(stats.byAssignedTxfNeighborhood.values(),
       ({name, count}) => [name, count]));
     const deliveredPct = snapshot.total ? ` (${snapshot.sla.toFixed(2).replace('.', ',')}% do total)` : '';
@@ -2848,7 +2869,8 @@
       ...(neighborhoods.length ? ['', '🏘️ TEIXEIRA DE FREITAS — ATRIBUÍDOS POR BAIRRO', ...neighborhoods] : []),
       '',
       `✅ Delivered: ${qty(snapshot.delivered)}${deliveredPct}`,
-      `⛔ On Hold: ${qty(snapshot.hold)}`
+      `⛔ On Hold: ${qty(snapshot.hold)}`,
+      ...(holdLines.length ? ['', '🛵 ON HOLD POR ENTREGADOR', ...holdLines] : [])
     ].join('\n');
   }
 

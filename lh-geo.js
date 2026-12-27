@@ -9,13 +9,16 @@
     ALCOBACA: [['São José','SAO JOSE(?: DE ALCOBACA)?'],['Canta Galo','CANTA ?GALO']],
     'NOVA VICOSA': [['Posto da Mata','POSTO (?:DA )?MATA'],['Argolo'],['Helvécia']],
     PRADO: [['Guarani','GUARANI|GUARANY'],['Cumuruxatiba'],['Guaratiba']],
-    ITANHEM: [['Ibirajá']]
+    ITANHEM: [['Ibirajá'],['Batinga']],
+    ITAMARAJU: [['Nova Alegria'],['Pirajá'],['Ita-Azul'],['São Paulinho']],
+    VEREDA: [['São José do Prado']]
   };
   for (const rules of Object.values(districts)) for (const rule of rules) {
     rule[1] = new RegExp('\\b(?:' + (rule[1] || norm(rule[0])) + ')\\b');
   }
   function split(city, label) {
     const name = norm(city), raw = norm(label);
+    if(/^(RUA|R|AVENIDA|AV|TRAVESSA|RODOVIA|ESTRADA) /.test(raw)) return ['',label.trim()];
     const hits = (districts[name] || []).filter(([,re]) => re.test(raw));
     if (hits.length > 1) return ['',''];
     const [district, pattern] = hits[0] || [''];
@@ -32,7 +35,35 @@
     ['SANTO ANTONIO DE BARCELONA',['Caravelas','Santo Antônio / Barcelona']],
     ['SANTO ANTONIO BARCELONA',['Caravelas','Santo Antônio / Barcelona']]
   ]);
+  const cities=new Map(Object.values(window.TXF_CEP_MAP || {}).map(({cidade})=>[norm(cidade),cidade]));
+  const districtLabels=new Map();
+  for(const [city,rules] of Object.entries(districts)){
+    for(const [name] of rules){
+      districtLabels.set(norm(name),name);
+      if(name!=='São José' && !aliases.has(norm(name))) aliases.set(norm(name),[cities.get(city),name]);
+    }
+  }
+  const spellings=new Map(Object.entries({
+    JUERANNA:'Juerana',JUREANA:'Juerana',TAQUARY:'Taquari',TAQUARI:'Taquari',
+    TACUARI:'Taquari',ITABATAN:'Itabatã',GUARANY:'Guarani',HELVESSIA:'Helvécia',
+    'POSTO DA MATTA':'Posto da Mata','POSTO MATA':'Posto da Mata','N LIDICE':'Nova Lídice',
+    'CENTRRO':'Centro','CENTOR':'Centro','CENTRO':'Centro','SAO LOURENCO':'São Lourenço'
+  }));
+  const txfNames=new Map();
+  function formatName(text,city){
+    const key=canonical(text,city);
+    if(!key || key==='SEM BAIRRO') return '';
+    const known=spellings.get(key) || (norm(city)==='TEIXEIRA DE FREITAS' && txfNames.get(key));
+    if(known) return known;
+    return text.trim().toLocaleLowerCase('pt-BR').replace(/\s+/g,' ').replace(/\p{L}+/gu,(word,i)=>{
+      if(i && /^(de|da|do|das|dos|e)$/.test(word)) return word;
+      if(/^(i|ii|iii|iv|v)$/.test(word)) return word.toUpperCase();
+      return word[0].toUpperCase()+word.slice(1);
+    });
+  }
   function separate(city='',label='',postalCity='') {
+    city=cities.get(norm(city)) || spellings.get(norm(city)) || city.trim();
+    label=spellings.get(norm(label)) || label;
     const alias=aliases.get(norm(city)),postal=aliases.get(norm(postalCity));
     const municipio=alias?.[0] || city;
     const [explicit,bairro]=split(municipio,label);
@@ -146,7 +177,6 @@
     }
     return {entries,add,model};
   }
-
   const quadrant=q=>Number.isInteger(q) && q>=0 && q<4 ? q : undefined;
   // Old 160 m evidence never implies a quadrant. Only an original ZIP can teach one.
   function fineGrid(base,history) {
@@ -295,22 +325,88 @@
     'Residencial Terras da Bahia':'45995326 45995328 45995346 45995356'
   })) for (const code of codes.split(' ')) historical.set(code, name);
 
+  for(const name of [...Object.values(window.TXF_CEP_MAP || {}).filter(v=>v.cidade==='Teixeira de Freitas').map(v=>v.bairro),
+    ...historical.values(),'Vila Caraípe','Liberdade I','Liberdade II','Urbis I','Urbis II','Urbis III']){
+    if(name) txfNames.set(canonical(name,'Teixeira de Freitas'),name);
+  }
+  // Explicit operational exceptions only. A neighborhood called Centro never selects a city.
+  function resolveLabel(city,label,manual){
+    const parts=label.split(/\s*[,;/|]\s*|\s+-\s+/).filter(Boolean);
+    const matches=parts.map(part=>{
+      const key=norm(part).replace(/^(?:DISTRITO|POVOADO|BAIRRO)(?: DE| DA| DO)? /,'');
+      return aliases.get(norm(spellings.get(key)||key));
+    });
+    const candidates=matches.filter(Boolean);
+    const source=separate(city,label);
+    if(!candidates.length) return source;
+    const [parent,district]=candidates[0];
+    if(candidates.some(([,name])=>name!==district)) return {...source,review:true};
+    const mismatch=source.city && norm(source.city)!==norm(parent);
+    const exception=(norm(source.city)==='VEREDA' && district==='Ibirajá') ||
+      (norm(source.city)==='ALCOBACA' && district==='Taquari');
+    if(mismatch && (manual || !exception)) return {...source,review:true};
+    return {city:parent,district,bairro:parts.filter((_,i)=>!matches[i]).join(' / '),review:!!mismatch};
+  }
+
+  // Compare the existing coarse cell to the public village center, never a recipient point.
+  function nearVillage(point,lat,lon){
+    if(!point) return false;
+    const [,y,x]=point.cell.split(':').map(Number);
+    return Math.hypot((y+.5)*160-lat*111195,(x+.5)*160-lon*106000)<500;
+  }
+  function reviewedLocation(cep,point,city,label,postal){
+    const place=norm(city),name=norm(label);
+    if(cep==='45834000' && (!place || place==='JUCURUCU') &&
+        (name==='NOVA ALEGRIA' || (!name && nearVillage(point,-16.87104,-39.90944)))){
+      return {city:'Itamaraju',district:'Nova Alegria',neighborhood:'',origin:'Localidade estimada',estimate:true};
+    }
+    if((cep==='45980000'||cep==='45983000') && (!place||place==='PRADO') &&
+        /^(CUMURUXATIBA )?CANTA GALO$/.test(name)){
+      return {city:'Prado',district:'Cumuruxatiba',neighborhood:'Canta Galo',origin:'Localidade'};
+    }
+    if(cep==='45938000' && (!place||place==='TEIXEIRA DE FREITAS') && !name){
+      return {city:'Mucuri',district:'',neighborhood:'',origin:'Conferir distrito',review:true};
+    }
+    if((cep==='45985348' && place==='NOVA VICOSA' && name==='ARGOLO') ||
+       (cep==='45993273' && place==='NOVA VICOSA' && name==='HELVECIA') ||
+       (cep==='45985279' && place==='VEREDA' && !name)){
+      return {city:postal.cidade,district:'',neighborhood:postal.bairro,origin:'CEP estimado',estimate:true};
+    }
+  }
   function locate(row,cep,city,label,manual) {
     const cached=memo.get(row);
     if(cached && cached.cep===cep && cached.city===city && cached.label===label && cached.manual===manual) return cached.result;
     const postal=window.TXF_CEP_MAP[cep],shared=sharedCeps.has(cep),p=point(row,cep);
     const coarse=model.coarse[p?.cell],fine=p && model.fine.get(p.cell+':'+p.q);
     const byCep=predict(postal,shared),guess=predict(postal,shared,coarse,fine);
+    const postalDistrict=cep==='45965000'?'Nova Lídice':cep==='45972000'?'Ibirajá':'';
+    if(postalDistrict){
+      byCep.district=postalDistrict;
+      if(!guess.district && norm(guess.city)===norm(byCep.city)) guess.district=postalDistrict;
+    }
     const old=!!row.__txfRowId && !row.geoVersion && !p && !row.Latitude;
     if(old && shared && postal && city===postal.cidade && label===postal.bairro) {city='';label='';}
     // A note about the shared postal code is not a neighborhood or a manual override.
     const generalNote=value=>cep==='45990000' && /^CEP GERAL\b/.test(norm(value));
     const manualLabel=generalNote(manual?.bairro)?'':manual?.bairro;
-    const srcCity=manual?.cidade || (city==='Sem cidade'?'':city);
-    const srcLabel=manualLabel || (label==='Sem bairro' || generalNote(label)?'':label);
-    const source=separate(srcCity||byCep.city||guess.city,srcLabel);
+    const srcCity=manual?.cidade || (norm(city)==='SEM CIDADE'?'':city);
+    const srcLabel=manualLabel || (norm(label)==='SEM BAIRRO' || generalNote(label)?'':label);
+    const geoCity=guess.city;
+    const geoLabel=resolveLabel(geoCity,guess.bairro||'',false);
+    const geoDistrict=resolveLabel(geoCity,guess.district||'',false);
+    const geoName=geoDistrict.district || districtLabels.get(norm(guess.district)) || guess.district;
+    const area=geoName ? geoDistrict : geoLabel;
+    guess.district=geoName || geoLabel.district;
+    if(geoLabel.district && geoLabel.district===guess.district) guess.bairro=geoLabel.bairro;
+    const source=resolveLabel(srcCity||byCep.city||geoCity,srcLabel,manual);
+    if(!manual && !srcLabel && area.review && area.district && norm(source.city)===norm(geoCity)){
+      source.city=area.city;
+      source.district=area.district;
+      source.bairro=guess.bairro;
+      source.review=true;
+    }
     const mismatch=(a,b)=>a && b && norm(a)!==norm(b);
-    const conflict=!!(mismatch(byCep.city,guess.city)||mismatch(source.city,guess.city)||
+    const conflict=!!(source.review||geoLabel.review||geoDistrict.review||mismatch(byCep.city,guess.city)||mismatch(source.city,guess.city)||
       mismatch(source.district,guess.district)||mismatch(byCep.district,guess.district));
     const district=source.district || (!conflict && guess.district) || '';
     let neighborhood=(source.district?source.bairro:srcLabel) || (!conflict && guess.bairro) || '';
@@ -318,12 +414,19 @@
     const estimate=teixeira && !conflict && !district && !neighborhood && (!manual || generalNote(manual.bairro)) &&
       norm(postal?.cidade)===norm(source.city) && (postal.bairro || historical.get(cep));
     if(estimate) neighborhood=estimate;
+    neighborhood=formatName(neighborhood,source.city);
     const origin=estimate?(postal.bairro?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':
       fine?'80 m':coarse?'160 m':byCep.city?'CEP':'Sem referência';
     const result={city:source.city || 'Sem cidade',district,neighborhood,
       bairro:[district,neighborhood].filter(Boolean).join(' / ')||'Sem bairro',
       origin,estimate:!!estimate,review:!!estimate||conflict||!source.city||(!district&&!neighborhood),
       geo160:p?.cell,geo80:p?.q};
+    const correction=!manual && reviewedLocation(cep,p,srcCity,srcLabel,postal);
+    if(correction){
+      Object.assign(result,{estimate:false,review:false},correction);
+      result.bairro=[result.district,result.neighborhood].filter(Boolean).join(' / ')||'Sem bairro';
+      result.review=!!(result.review||result.estimate);
+    }
     memo.set(row,{cep,city,label,manual,result});
     return result;
   }
