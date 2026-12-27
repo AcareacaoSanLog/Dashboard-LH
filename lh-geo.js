@@ -303,8 +303,11 @@
     const byCep=predict(postal,shared),guess=predict(postal,shared,coarse,fine);
     const old=!!row.__txfRowId && !row.geoVersion && !p && !row.Latitude;
     if(old && shared && postal && city===postal.cidade && label===postal.bairro) {city='';label='';}
+    // A note about the shared postal code is not a neighborhood or a manual override.
+    const generalNote=value=>cep==='45990000' && /^CEP GERAL\b/.test(norm(value));
+    const manualLabel=generalNote(manual?.bairro)?'':manual?.bairro;
     const srcCity=manual?.cidade || (city==='Sem cidade'?'':city);
-    const srcLabel=manual?.bairro || (label==='Sem bairro'?'':label);
+    const srcLabel=manualLabel || (label==='Sem bairro' || generalNote(label)?'':label);
     const source=separate(srcCity||byCep.city||guess.city,srcLabel);
     const mismatch=(a,b)=>a && b && norm(a)!==norm(b);
     const conflict=!!(mismatch(byCep.city,guess.city)||mismatch(source.city,guess.city)||
@@ -312,7 +315,7 @@
     const district=source.district || (!conflict && guess.district) || '';
     let neighborhood=(source.district?source.bairro:srcLabel) || (!conflict && guess.bairro) || '';
     const teixeira=norm(source.city)==='TEIXEIRA DE FREITAS';
-    const estimate=teixeira && !conflict && !district && !neighborhood && !manual &&
+    const estimate=teixeira && !conflict && !district && !neighborhood && (!manual || generalNote(manual.bairro)) &&
       norm(postal?.cidade)===norm(source.city) && (postal.bairro || historical.get(cep));
     if(estimate) neighborhood=estimate;
     const origin=estimate?(postal.bairro?'CEP estimado':'Histórico estimado'):conflict?'Revisar município/distrito':manual?'CEP manual':srcLabel?'Planilha':

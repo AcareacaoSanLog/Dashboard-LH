@@ -1054,7 +1054,7 @@
       const loc = sourceLocation(row);
       return {
         tracking: value(row, 'tracking'),
-        status: statusOf(row),
+        status: raw(row, 'status'),
         cep: sourceCep(row),
         city: raw(row, 'city'),
         bairro: raw(row, 'bairro'),
@@ -1066,12 +1066,12 @@
         __file: row.__file || '',
         __sheet: row.__sheet || '',
         __txfRowId: row.__txfRowId || '',
-        __txfTratativa: latestTreatmentOf(row, ''),
-        __txfStatusOverride: row.__txfStatusOverride || '',
-        __txfStatusAction: latestStatusActionOf(row),
-        __txfTreatmentUpdatedAt: treatmentRecord?.updatedAt || row.__txfTreatmentUpdatedAt || '',
-        __txfDamage: row.__txfDamage || '',
-        __txfDamageCreatedAt: row.__txfDamageCreatedAt || ''
+        __txfTratativa: latestTreatmentOf(row, '') || undefined,
+        __txfStatusOverride: row.__txfStatusOverride || undefined,
+        __txfStatusAction: latestStatusActionOf(row) || undefined,
+        __txfTreatmentUpdatedAt: treatmentRecord?.updatedAt || row.__txfTreatmentUpdatedAt || undefined,
+        __txfDamage: row.__txfDamage || undefined,
+        __txfDamageCreatedAt: row.__txfDamageCreatedAt || undefined
       };
     });
   }
@@ -1079,6 +1079,7 @@
   function normalizedDamageRegistry() {
     return Object.fromEntries(Object.entries(state.damageRegistry || {}).map(([key, item]) => [key, {
       tracking: item.tracking || key,
+      deleted: !!item.deleted,
       cep: item.cep || '',
       city: item.city || '',
       bairro: item.bairro || '',
@@ -1108,7 +1109,6 @@
   }
 
   function normalizedTreatmentRegistry() {
-    captureTreatmentRegistryFromRows();
     return Object.fromEntries(Object.entries(state.treatmentRegistry || {}).map(([key, item]) => [key, {
       tracking: item.tracking || key,
       treatment: item.treatment || '',
@@ -1212,6 +1212,7 @@
     if (!tracking) return null;
     return {
       tracking,
+      deleted: !!item.deleted,
       cep: normalizeCepDigits(item.cep || ''),
       city: clean(item.city || ''),
       bairro: clean(item.bairro || ''),
@@ -1247,19 +1248,27 @@
     return normalizeManualCepRegistry(Object.assign({}, ...registries.map(registry => registry || {})));
   }
 
-  async function fetchLatestCloudPayload() {
+  async function fetchLatestCloudPayload(registriesOnly = false) {
     if (!currentSession?.access_token || !supabaseClient || !CLOUD_STATE_ENABLED) return null;
+    // Modern snapshots already carry the registries; avoid downloading every parcel again.
+    const fields = registriesOnly
+      ? 'version:payload->version,importId:payload->importId,treatmentRegistry:payload->treatmentRegistry,damageRegistry:payload->damageRegistry,manualCepRegistry:payload->manualCepRegistry,lhDrivers:payload->lhDrivers'
+      : 'payload,updated_at';
     const { data, error, status } = await supabaseClient
       .from(CLOUD_TABLE)
-      .select('payload,updated_at')
+      .select(fields)
       .eq('id', CLOUD_ID)
       .maybeSingle();
     if (error) throw Object.assign(error, { httpStatus: status });
-    if (data?.payload?.lhDrivers) {
-      Object.assign(driverDb, data.payload.lhDrivers.directory);
-      Object.assign(manualDriverCorrections, data.payload.lhDrivers.corrections);
+    if (registriesOnly && data && !data.payload && !(data.version >= 4 && data.treatmentRegistry && data.damageRegistry)) {
+      return fetchLatestCloudPayload();
     }
-    return data?.payload || null;
+    const payload = data?.payload || (registriesOnly ? data : null);
+    if (payload?.lhDrivers) {
+      Object.assign(driverDb, payload.lhDrivers.directory);
+      Object.assign(manualDriverCorrections, payload.lhDrivers.corrections);
+    }
+    return payload;
   }
 
   async function upsertCloudPayload(payload) {
@@ -1299,7 +1308,7 @@
   async function syncProtectedDataFromCloud(options = {}) {
     if (!currentSession?.access_token || !supabaseClient || !CLOUD_STATE_ENABLED) return true;
     try {
-      const payload = await fetchLatestCloudPayload();
+      const payload = await fetchLatestCloudPayload(true);
       if (payload) mergeProtectedDataFromPayload(payload, options);
       return true;
     } catch (error) {
@@ -1382,7 +1391,7 @@
     try {
       if (CLOUD_STATE_ENABLED) {
         setCloudStatus('Nuvem: sincronizando últimas tratativas antes de salvar...', 'warn');
-        const remote = await fetchLatestCloudPayload();
+        const remote = await fetchLatestCloudPayload(true);
         if (session !== saveSession) return false;
         // Recheck the import before sending a snapshot after a connection failure.
         const remoteEpoch = Number(remote?.importId?.toString().split('-')[0]);
@@ -1523,8 +1532,8 @@
     ) return 'SOC_LHTransported';
     if (x.includes('delivered') || x.includes('entregue')) return 'Delivered';
     if (x.includes('delivering') || x.includes('em rota')) return 'Delivering';
-    if (x.includes('return_hub_received')) return 'Return_Hub_Received';
-    if (x.includes('hub_received') || x === 'received' || x.includes('received')) return 'Hub_Received';
+    if (plain === 'return hub received') return 'Return_Hub_Received';
+    if (/^(?:lm ?hub |hub )?received$/.test(plain)) return 'Hub_Received';
     if (x.includes('hub_assigning')) return 'Hub_Assigning';
     if (x.includes('hub_assigned') || x.includes('criado at') || x.includes('criado_at')) return 'Hub_Assigned';
     if (x.includes('onhold') || x.includes('on hold') || x.includes('hold')) return 'OnHold';
@@ -1653,7 +1662,7 @@
       city: lookup.city || '',
       bairro: lookup.bairro || '',
       treatment: treatment || 'Avaria registrada',
-      createdAt: state.damageRegistry[key]?.createdAt || new Date().toISOString()
+      createdAt: new Date(Math.max(Date.now(), registryDateMs(state.damageRegistry[key]?.createdAt) + 1)).toISOString()
     };
     return state.damageRegistry[key];
   }
@@ -1662,6 +1671,11 @@
     state.sourceRows.forEach(row => {
       const registryItem = state.damageRegistry[trackingKey(value(row, 'tracking'))];
       if (!registryItem) return;
+      if (registryItem.deleted) {
+        delete row.__txfDamage;
+        delete row.__txfDamageCreatedAt;
+        return;
+      }
       row.__txfDamage = '1';
       row.__txfDamageCreatedAt = registryItem.createdAt || row.__txfDamageCreatedAt || '';
       if (!row.__txfTratativa) row.__txfTratativa = registryItem.treatment || 'Avaria registrada';
@@ -2208,7 +2222,9 @@
   }
 
   function statusOf(row) {
-    const rawStatus = row.__txfStatusOverride || value(row, 'status') || row.__sheet || row.__file;
+    if (row.__file === 'Avaria manual') return 'Sem status na LH';
+    const override = row.__txfStatusOverride;
+    const rawStatus = override && !isReceived(override) ? override : value(row, 'status');
     if (statusCache.has(rawStatus)) return statusCache.get(rawStatus);
     const normalized = normalizeStatus(rawStatus);
     if (statusCache.size < 256) statusCache.set(rawStatus, normalized);
@@ -2324,7 +2340,7 @@
   }
 
   function displayStatusOf(row) {
-    return isDamageRow(row) ? 'Avaria' : statusOf(row);
+    return statusOf(row);
   }
 
   function summarize() {
@@ -3772,8 +3788,7 @@
       || null;
   }
 
-  function damageLookupFromTracking(tracking) {
-    const row = findDamageSourceRow(tracking);
+  function damageLookupFromTracking(tracking, row = findDamageSourceRow(tracking)) {
     if (!row) return null;
     return {
       row,
@@ -3815,38 +3830,11 @@
       .filter(item => item && item !== 'SEM TRACKING')));
   }
 
-  function markDamageTracking(tracking, treatment) {
-    const lookup = damageLookupFromTracking(tracking);
-    if (!lookup) return { tracking, ok: false };
-    const registryItem = registerDamage(tracking, lookup, treatment);
-    const existingRows = state.sourceRows.filter(row => trackingKey(value(row, 'tracking')) === trackingKey(tracking));
-
-    if (existingRows.length) {
-      existingRows.forEach(row => {
-        row.__txfDamage = '1';
-        row.__txfDamageCreatedAt = registryItem.createdAt;
-        if (!latestTreatmentOf(row)) row.__txfTratativa = treatment;
-        if (!raw(row, 'cep')) row.cep = lookup.cep;
-        if (!raw(row, 'city')) row.city = lookup.city;
-        if (!raw(row, 'bairro')) row.bairro = lookup.bairro;
-      });
-    } else {
-      const row = {
-        tracking,
-        status: 'Hub_Received',
-        cep: lookup.cep,
-        city: lookup.city,
-        bairro: lookup.bairro,
-        driver: 'Avaria',
-        __file: 'Avaria manual',
-        __sheet: 'Avarias',
-        __txfDamage: '1',
-        __txfDamageCreatedAt: registryItem.createdAt,
-        __txfTratativa: treatment
-      };
-      state.sourceRows.unshift(row);
-    }
-    return { tracking, ok: true };
+  function saveDamageChanges() {
+    renderDamageView();
+    renderKpis(summarize());
+    setCloudStatus(`${cloudPrefix()}: alterações pendentes de salvamento.`, 'warn');
+    scheduleCloudSave(500);
   }
 
   function addDamageEntry() {
@@ -3859,7 +3847,13 @@
       return;
     }
 
-    const results = trackings.map(tracking => markDamageTracking(tracking, treatment));
+    const imported = new Map(state.rows.filter(row => row.__file !== 'Avaria manual')
+      .map(row => [packageKey(row), row]));
+    const results = trackings.map(tracking => {
+      const row = imported.get(trackingKey(tracking));
+      if (row) registerDamage(tracking, damageLookupFromTracking(tracking, row), treatment);
+      return { tracking, ok: !!row };
+    });
     const added = results.filter(item => item.ok);
     const missing = results.filter(item => !item.ok);
 
@@ -3868,17 +3862,10 @@
       els.damageTracking.focus();
       return;
     }
-    ensureRowIds();
-    if (!state.importFiles.includes('Avarias manuais')) state.importFiles.push('Avarias manuais');
-    if (!state.headers.length) {
-      state.headers = ['tracking', 'status', 'cep', 'city', 'bairro', 'driver'];
-      state.detectedColumns = { tracking: 'tracking', status: 'status', cep: 'cep', city: 'city', bairro: 'bairro', driver: 'driver' };
-      state.columns = { ...state.detectedColumns };
-    }
+    applyDamageRegistryToRows();
     els.damageForm.reset();
     updateDamagePreview();
-    renderAll();
-    saveCloudState();
+    saveDamageChanges();
     if (missing.length) {
       alert(`${number(added.length)} avaria(s) adicionada(s). ${number(missing.length)} BR(s) não encontrada(s): ${missing.map(item => item.tracking).join(', ')}`);
     }
@@ -3888,7 +3875,10 @@
     const row = state.rows.find(item => item.__txfRowId === rowId);
     if (!row || !confirm(`Remover a avaria ${value(row, 'tracking')}?`)) return;
     const key = trackingKey(value(row, 'tracking'));
-    delete state.damageRegistry[key];
+    // The cloud merges by createdAt, so an absent key would restore the old damage.
+    const previous = state.damageRegistry[key];
+    state.damageRegistry[key] = { tracking:key, deleted:true,
+      createdAt:new Date(Math.max(Date.now(),registryDateMs(previous?.createdAt)+1)).toISOString() };
     state.sourceRows.forEach(item => {
       if (trackingKey(value(item, 'tracking')) !== key) return;
       delete item.__txfDamage;
@@ -3896,8 +3886,8 @@
       if (item.__txfTratativa === 'Avaria registrada') delete item.__txfTratativa;
     });
     state.sourceRows = state.sourceRows.filter(item => !(trackingKey(value(item, 'tracking')) === key && item.__file === 'Avaria manual'));
-    renderAll();
-    saveCloudState();
+    if (row.__file === 'Avaria manual') renderAll();
+    saveDamageChanges();
   }
 
   function renderDamageView() {
@@ -3998,7 +3988,7 @@
       [totalLabel, stats.total, 'Pacotes importados do dia'],
       ['Delivered', stats.delivered, `${percent(stats.delivered, stats.total)} finalizado`],
       ['Pendentes', routePending(stats), 'Ainda exigem acompanhamento'],
-      ['Received', stats.received, 'No hub ou avaria cadastrada'],
+      ['Received', stats.received, 'Received na LH'],
       ['Assigned', stats.assigned, 'Atribuídos/separação'],
       ['Delivering', stats.delivering, 'Em rota'],
       ['SOC LH', stats.socLH, 'Transportado no line haul'],
@@ -4730,7 +4720,7 @@
     const baseKind = state.currentFilter?.kind === 'SOC_LHTransported' || isSocLH(statusOf(row))
       ? 'SOC_LHTransported'
       : 'Hub_Received';
-    const baseLabel = isDamageRow(row) ? 'Avaria' : (baseKind === 'SOC_LHTransported' ? 'SOC LH' : 'Received');
+    const baseLabel = baseKind === 'SOC_LHTransported' ? 'SOC LH' : 'Received';
     return `
       <tr>
         <td>${html(value(row, 'tracking'))}</td>
