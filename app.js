@@ -2243,6 +2243,7 @@
   const lhDistrictNames = new Map([
     ['Itabatã','Itabatã'], ['Posto da Mata','Posto da Mata'], ['Guarani','Guarani'],
     ['Nova Lídice','Nova Lídice'], ['Juracitaba','Juracitaba'], ['Taquari','Taquari'],
+    ['Juerana','Juerana'], ['Rancho Alegre','Rancho Alegre'],
     ['Santo Antônio / Barcelona','Santo Antônio de Barcelona'],
     ['São José','São José de Alcobaça'], ['Canta Galo','Canta Galo'],
     ['Argolo','Argolo'], ['Helvécia','Helvécia']
