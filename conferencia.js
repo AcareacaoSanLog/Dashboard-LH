@@ -91,11 +91,6 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       tx.onabort=()=>{conn.close();reject(tx.error);};
     });
   }
-  async function remote(){
-    const {data,error}=await db.from(table).select('payload,updated_at').eq('id',id).single();
-    if(error || !data) throw Error('Sem acesso à base LH');
-    return data;
-  }
   // Only replay explicit operations on the latest snapshot, never replace it with an old tab.
   function apply(actions){
     for(const a of actions){
@@ -106,58 +101,114 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
     }
     index();
   }
-  let pending=[];
-  async function synchronize(action){
-    if(busy || !key) return;
-    busy=true;
-    const current=token;
-    sync='Sincronizando…';
-    render();
+  let pending=[],sending=false,timer,controller,cacheFailed=false;
+  function resetSync(){
+    clearTimeout(timer);
+    controller?.abort();
+    sending=false;
+    cacheFailed=false;
+    sync='Abrindo dados locais…';
+  }
+  async function request(query){
+    const ctrl=controller=new AbortController();
+    let timeout;
     try{
-      if(!ready){
-        const saved=await cache().catch(()=>null);
-        if(current!==token) return;
-        restore(saved?.state);
-        pending=saved?.pending || [];
-        ready=true;
-      }
-      if(action){
-        apply([action]);
-        if(enabled) pending.push(action);
-        await cache({state:snapshot(),pending}).catch(()=>{sync='Armazenamento local indisponível';});
-      }
-      if(current!==token) return;
-      if(enabled){
-        for(let i=0;i<4;i++){
-          const data=await remote();
-          if(current!==token) return;
-          drivers(data.payload.lhDrivers);
-          restore(data.payload.lhConference);
-          apply(pending);
-          if(!pending.length) break;
-          const payload={...data.payload,lhConference:snapshot()};
-          const result=await db.from(table).update({payload}).eq('id',id).eq('updated_at',data.updated_at).select('updated_at');
-          if(current!==token) return;
-          if(result.error) throw result.error;
-          if(result.data?.length){pending=[];break;}
-        }
-        if(pending.length) throw Error('Conflito');
-        sync='Sincronizado com a nuvem';
-      } else sync='Modo local';
-      await cache({state:snapshot(),pending}).catch(()=>{sync=enabled?'Nuvem atualizada • sem cópia local':'Falha ao salvar localmente';});
-    }catch{
-      sync=pending.length?'Envio pendente • tente sincronizar':'Nuvem indisponível • confira a conexão';
+      return await Promise.race([
+        query.abortSignal(ctrl.signal),
+        new Promise((_,reject)=>{
+          timeout=setTimeout(()=>{ctrl.abort();reject(Error('Tempo limite'));},20000);
+        })
+      ]);
     }finally{
-      if(current===token){busy=false;render();refresh();}
+      clearTimeout(timeout);
+      if(controller===ctrl) controller=null;
+    }
+  }
+  function persist(){
+    const current=token;
+    return cache({state:snapshot(),pending:pending.slice()}).then(()=>{
+      if(current===token) cacheFailed=false;
+    },()=>{
+      if(current===token){
+        cacheFailed=true;
+        render();
+      }
+    });
+  }
+  function queueSync(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>synchronize(),600);
+  }
+  async function synchronize(action){
+    if(!key) return;
+    const current=token;
+    if(!ready){
+      const saved=await cache().catch(()=>null);
+      if(current!==token) return;
+      restore(saved?.state);
+      pending=saved?.pending || [];
+      ready=true;
+      refresh();
+    }
+    if(action){
+      apply([action]);
+      if(enabled) pending.push(action);
+      sync=enabled?'Envio pendente':'Modo local';
+      void persist();
+      render();
+      refresh();
+      if(enabled && !sending) queueSync();
+      return;
+    }
+    if(sending) return;
+    clearTimeout(timer);
+    if(!enabled){sync='Modo local';render();return;}
+    sending=true;
+    sync=pending.length?'Enviando alterações…':'Atualizando em segundo plano…';
+    render();
+    const batch=pending.slice();
+    try{
+      for(let i=0;i<2;i++){
+        // Read only conference data unless the existing conditional PATCH needs a full snapshot.
+        const fields=batch.length?'payload,updated_at':'lhConference:payload->lhConference,lhDrivers:payload->lhDrivers';
+        const {data,error}=await request(db.from(table).select(fields).eq('id',id).single());
+        if(current!==token) return;
+        if(error || !data) throw Error('Sem acesso à base LH');
+        const base=data.payload || data;
+        if(batch.length && !data.payload) throw Error('LH indisponível');
+        drivers(base.lhDrivers);
+        restore(base.lhConference);
+        if(!batch.length){apply(pending);break;}
+        apply(batch);
+        const payload={...base,lhConference:snapshot()};
+        // Changes entered during the request stay visible and belong to the next batch.
+        apply(pending.slice(batch.length));
+        const result=await request(db.from(table).update({payload}).eq('id',id).eq('updated_at',data.updated_at).select('updated_at'));
+        if(current!==token) return;
+        if(result.error) throw result.error;
+        if(result.data?.length){pending.splice(0,batch.length);break;}
+        if(i===1) throw Error('Conflito');
+      }
+      sync=pending.length?'Envio pendente':'Sincronizado com a nuvem';
+      void persist();
+      if(pending.length) queueSync();
+    }catch{
+      if(current!==token) return;
+      sync=pending.length?'Envio pendente • tente sincronizar':'Nuvem indisponível • confira a conexão';
+      if(pending.length>batch.length) queueSync();
+    }finally{
+      if(current===token){sending=false;render();refresh();}
     }
   }
   function start(user){
     const next='lh-conference-v1:'+user;
     if(next===key) return;
+    resetSync();
     token++;key=next;busy=false;ready=false;report='';pending=[];restore();
     synchronize();
   }
   function stop(){
+    resetSync();
     exportWorker?.terminate();
     exportWorker=null;
     token++;key='';ready=false;busy=false;restore();packs.clear();
@@ -200,7 +251,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       if(error) alert('Não foi possível gerar a planilha. '+error);
     };
     try{
-      exportWorker=new Worker('bipagem-worker.js?v=lh-cep1709-av2');
+      exportWorker=new Worker('bipagem-worker.js?v=lh1217excel');
       const btn=$('bipagem').querySelector('[data-cmd="export"]');
       btn.disabled=true;
       btn.lastChild.textContent='Gerando Excel…';
@@ -291,7 +342,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       return '<tr class="'+(!row?'awaiting':'')+'">'+cells.map(v=>'<td>'+h(v||'—')+'</td>').join('')+note+'<td>'+button('del'+i,'Remover','trash-2')+'</td></tr>';
     }).join('');
     root.innerHTML='<div class="cf-tools">'+tools+button('clear',av?'Remover avulsos':'Remover todas','trash-2','mini-button danger')+'</div>'+
-      '<div class="cf-sync" role="status">'+h(sync)+' '+button('sync','Sincronizar','refresh-cw')+
+      '<div class="cf-sync" role="status">'+h(sync)+(cacheFailed?' • Falha na cópia local':'')+' '+button('sync','Sincronizar','refresh-cw')+
       ' Tratativas da LH · '+lhDay.split('-').reverse().join('/')+' <b>'+h(report)+'</b>'+
       (av?'':'<b class="cf-copy-status"></b>')+'</div>'+
       '<div class="cf-stats">'+stats.map(([k,v,id])=>{
@@ -306,6 +357,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       '<div class="cf-tools">'+number(records.length)+' registros · '+(page+1)+' / '+pages+button('prev','Anterior','chevron-left')+button('next','Próxima','chevron-right')+'</div>';
     if(av) $('avInput').value=old;
     for(const b of root.querySelectorAll('[data-cmd]')) b.disabled=busy || !ready || b.dataset.cmd==='prev' && !page || b.dataset.cmd==='next' && page+1===pages;
+    if(sending) root.querySelector('[data-cmd="sync"]').disabled=true;
     if(!av){
       const btn=root.querySelector('[data-cmd="export"]');
       btn.dataset.empty=String(!list.length);
@@ -351,7 +403,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
         const json=files.filter(f=>/\.json$/i.test(f.name));
         const sheets=await prepare(files.filter(f=>!json.includes(f)));
         const {events,skipped}=await new Promise((resolve,reject)=>{
-          const w=new Worker('bipagem-worker.js?v=lh-cep1709-av2');
+          const w=new Worker('bipagem-worker.js');
           w.onmessage=({data})=>{w.terminate();data.error?reject(Error(data.error)):resolve(data);};
           w.onerror=()=>{w.terminate();reject(Error('Falha ao processar o arquivo.'));};
           w.postMessage({files:[...sheets.files,...json],day});
@@ -396,6 +448,6 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
       render();
     });
   }
-  window.addEventListener('online',()=>synchronize());
-  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,count:()=>labels.size,isAvulso:br=>labels.has(br)};
+  window.addEventListener('online',()=>{if(ready && pending.length) synchronize();});
+  return {start,stop,annotate,copyTreatment,treatmentHtml,rebuild,render,isAvulso:br=>labels.has(br)};
 }
