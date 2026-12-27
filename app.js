@@ -2245,7 +2245,6 @@
     ['Nova Lídice','Nova Lídice'], ['Juracitaba','Juracitaba'], ['Taquari','Taquari'],
     ['Juerana','Juerana'], ['Rancho Alegre','Rancho Alegre'],
     ['Santo Antônio / Barcelona','Santo Antônio de Barcelona'],
-    ['São José','São José de Alcobaça'], ['Canta Galo','Canta Galo'],
     ['Argolo','Argolo'], ['Helvécia','Helvécia']
   ].flatMap(([alias,name]) => [[normalizeTextKey(alias),name],[normalizeTextKey(name),name]]));
   function lhDistrictName(loc) {
@@ -2272,7 +2271,7 @@
 
   function filteredRows(filter) {
     if (filter?.routePlace) return state.rows.filter(row =>
-      routePlace(row) === filter.routePlace && lhNeighborhood(row) === filter.bairro);
+      lhPlace(row) === filter.routePlace && lhNeighborhood(row) === filter.bairro);
     if (filter?.fromLh) return filteredLhRows(filter.fromHub ? state.hub : state.lhTable).filter(row => rowMatches(row, filter));
     return state.rows.filter(row => globalFilterMatches(row) && rowMatches(row, filter));
   }
@@ -3943,11 +3942,6 @@
     return Math.max(stats.total - stats.delivered, 0);
   }
 
-  function routePlace(row) {
-    const loc = locationOf(row);
-    return lhDistrictName(loc) || loc.district || loc.city;
-  }
-
   function groupedRouteStats(rows, keyFn) {
     const groups = new Map();
     rows.forEach(row => {
@@ -3987,7 +3981,7 @@
   function bairroRouteGroups(rows) {
     const groups = new Map();
     rows.forEach(row => {
-      const city = routePlace(row);
+      const city = lhPlace(row);
       const bairro = lhNeighborhood(row);
       const key = groupKey([city, bairro]);
       if (!groups.has(key)) groups.set(key, { city, bairro, rows: [] });
@@ -4026,7 +4020,7 @@
 
   function renderRouteCalculator() {
     const rows = state.rows;
-    const cityGroups = groupedRouteStats(rows, routePlace);
+    const cityGroups = groupedRouteStats(rows, lhPlace);
     const selectedCities = selectedRouteCities(cityGroups);
     const selectedSet = new Set(selectedCities);
     els.routeCityChecklist.innerHTML = cityGroups.length ? cityGroups.map(group => {
@@ -4040,7 +4034,7 @@
       `;
     }).join('') : '<p class="muted">Importe a planilha do dia para listar as localidades.</p>';
 
-    const selectedRows = rows.filter(row => selectedSet.has(routePlace(row)));
+    const selectedRows = rows.filter(row => selectedSet.has(lhPlace(row)));
     const selectedStats = routeStatsFor(selectedRows);
     renderRouteSummary(selectedStats, selectedCities);
 
@@ -4111,7 +4105,7 @@
   function copyRouteSummary() {
     const selectedSet = new Set(state.routeCities || []);
     const city = state.routeCities.length ? state.routeCities.join(', ') : 'Sem localidade selecionada';
-    const rows = state.rows.filter(row => selectedSet.has(routePlace(row)));
+    const rows = state.rows.filter(row => selectedSet.has(lhPlace(row)));
     const stats = routeStatsFor(rows);
     const bairros = bairroRouteGroups(rows).slice(0, 20);
     const text = [
@@ -5160,11 +5154,11 @@
     });
     els.manualCepForm?.addEventListener('submit', addManualCepEntry);
     els.routeDefaultBtn.addEventListener('click', () => {
-      const cityGroups = groupedRouteStats(state.rows, routePlace);
+      const cityGroups = groupedRouteStats(state.rows, lhPlace);
       setRouteCities(routeCityDefaults(cityGroups));
     });
     els.routeAllBtn.addEventListener('click', () => {
-      const cityGroups = groupedRouteStats(state.rows, routePlace);
+      const cityGroups = groupedRouteStats(state.rows, lhPlace);
       setRouteCities(cityGroups.map(group => group.name));
     });
     els.routeClearBtn.addEventListener('click', () => setRouteCities([]));

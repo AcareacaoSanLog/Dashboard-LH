@@ -4,7 +4,7 @@
     .toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
   const districts = {
     MUCURI: [['Itabatã','ITABATAN?'],['Aroeira','AROEIRA|ARUEIRA']],
-    CARAVELAS: [['Juerana'],['Rancho Alegre'],['Taquari'],['Santo Antônio / Barcelona','(?:(?:SANTO|STO|S) ANTONIO )?BARCELONA'],['Ponta de Areia'],['Barra de Caravelas']],
+    CARAVELAS: [['Juerana'],['Rancho Alegre'],['Taquari'],['Santo Antônio / Barcelona','(?:(?:SANTO|STO|S) ANTONIO (?:DE )?)?BARCELONA'],['Ponta de Areia'],['Barra de Caravelas']],
     'MEDEIROS NETO': [['Nova Lídice','(?:NOVA|N) LIDICE'],['Juracitaba'],['Itupeva']],
     ALCOBACA: [['São José','SAO JOSE(?: DE ALCOBACA)?'],['Canta Galo','CANTA ?GALO']],
     'NOVA VICOSA': [['Posto da Mata','POSTO (?:DA )?MATA'],['Argolo'],['Helvécia']],
@@ -28,7 +28,9 @@
     ['ITABATA',['Mucuri','Itabatã']],['ITABATAN',['Mucuri','Itabatã']],
     ['POSTO DA MATA',['Nova Viçosa','Posto da Mata']],['HELVECIA',['Nova Viçosa','Helvécia']],
     ['ARGOLO',['Nova Viçosa','Argolo']],['JUERANA',['Caravelas','Juerana']],
-    ['BARCELONA',['Caravelas','Santo Antônio / Barcelona']],['GUARANI',['Prado','Guarani']]
+    ['BARCELONA',['Caravelas','Santo Antônio / Barcelona']],['GUARANI',['Prado','Guarani']],
+    ['SANTO ANTONIO DE BARCELONA',['Caravelas','Santo Antônio / Barcelona']],
+    ['SANTO ANTONIO BARCELONA',['Caravelas','Santo Antônio / Barcelona']]
   ]);
   function separate(city='',label='',postalCity='') {
     const alias=aliases.get(norm(city)),postal=aliases.get(norm(postalCity));
