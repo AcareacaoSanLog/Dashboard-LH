@@ -5,8 +5,11 @@ function parse(row, fallback) {
   const fields = Object.create(null);
   for(const [k,v] of Object.entries(row)) fields[key(k)] = v;
   const get = (...names) => String(names.map(n=>fields[n]).find(v=>v!=null && String(v).trim()) ?? '').trim();
-  const br = get('slstrackingnumber','br','code','tracking').toUpperCase();
-  if(!/^BR[A-Z0-9]+$/.test(br)) return;
+  const complete = 'codigo' in fields && 'tipo' in fields && 'hora' in fields;
+  const br = (complete ? get('codigo') : get('slstrackingnumber','br','code','tracking')).toUpperCase();
+  if(complete){
+    if(key(get('tipo'))==='invalida' || !/^BR\d{12}[A-Z0-9]$/.test(br)) return;
+  }else if(!/^BR[A-Z0-9]+$/.test(br)) return;
   let day = get('data','diarelatorio','date') || fallback;
   let time = get('horario','hora','time','timestamp','datahora');
   const stamp = [time,day].find(v=>/^\d{4}-\d\d-\d\d[T ]\d\d:/.test(v));
@@ -22,10 +25,10 @@ function parse(row, fallback) {
   const t=time.match(/^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d)(\.\d+)?)?$/);
   if(!t) return;
   time=t[1].padStart(2,'0')+':'+t[2]+':'+(t[3]||'00')+(t[4]||'');
-  return {br,day,time,op:get('operador','operator'),result:get('resultado','result'),
-    msg:get('retornodaspx','retornospx','spxresponse','motivoerro','erro'),
+  return {br,day,time,op:get('operador','operator'),result:complete?get('retorno'):get('resultado','result'),
+    msg:complete?get('mensagem'):get('retornodaspx','retornospx','spxresponse','motivoerro','erro'),
     at:get('at','iddaat'),rt:get('rt','iddart'),device:get('bipador'),
-    origin:get('origem'),check:get('conferencia'),id:get('idevento','iddoevento','eventid','id')};
+    origin:complete?get('tipo'):get('origem'),check:get('conferencia'),id:get('idevento','iddoevento','eventid','id')};
 }
 async function rowsOf(file){
   if(/\.json$/i.test(file.name)){

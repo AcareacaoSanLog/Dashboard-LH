@@ -403,7 +403,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
         const json=files.filter(f=>/\.json$/i.test(f.name));
         const sheets=await prepare(files.filter(f=>!json.includes(f)));
         const {events,skipped}=await new Promise((resolve,reject)=>{
-          const w=new Worker('bipagem-worker.js');
+          const w=new Worker('bipagem-worker.js?v=sanlog-completo1');
           w.onmessage=({data})=>{w.terminate();data.error?reject(Error(data.error)):resolve(data);};
           w.onerror=()=>{w.terminate();reject(Error('Falha ao processar o arquivo.'));};
           w.postMessage({files:[...sheets.files,...json],day});
@@ -416,6 +416,7 @@ function createConference({db,table,id,openDb,store,rows,info,packageFields,acti
         const items=[...unique.values()].filter(e=>!scans.has(eventKey(e)));
         report=number(items.length)+' novas · '+number(events.length-items.length)+' repetidas · '+number(skipped)+' inválidas · '+days.size+' dia(s)';
         page=0;busy=false;
+        if(!items.length) return render();
         await synchronize({type:'read',items});
       }catch(e){if(current===token){report=e.message;busy=false;render();}}
     });
