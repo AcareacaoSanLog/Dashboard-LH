@@ -1003,7 +1003,7 @@
     startApp();
     LhGeo.start(session.user.id, () => {
       if (currentSession && state.rows.length && !importInProgress) renderAll();
-    });
+    }, trackingContext);
   }
 
   async function handleAuthSubmit(event) {
@@ -2200,8 +2200,21 @@
   }
 
   let geoSources = new WeakMap();
+  function trackingContext(sourceOnly=false) {
+    if(sourceOnly)return state.sourceRows;
+    const entries=[];
+    for(const row of state.rows){
+      const source=geoSources.get(row)||row;
+      const base=sourceLocation(source),cep=sourceCep(source);
+      const key=packageKey(row).replace(/\s+/g,'');
+      if(/^BR[A-Z0-9]+$/.test(key) && (!cep || cep==='00000000' || base.city==='Sem cidade' ||
+          !base.district || !base.neighborhood))entries.push({key,row,base,cep});
+    }
+    return {source:state.sourceRows,day:exportDay(state.importFiles,importEpochFromId(state.importId)),entries};
+  }
   function cepOf(row) {
-    return sourceCep(geoSources.get(row) || row);
+    const cep=sourceCep(geoSources.get(row) || row);
+    return cep && cep!=='00000000' ? cep : locationOf(row).trackingCep || '';
   }
 
   function sourceCep(row) {
@@ -2211,7 +2224,8 @@
   }
 
   function locationOf(row) {
-    return sourceLocation(geoSources.get(row) || row);
+    const source=geoSources.get(row) || row;
+    return LhGeo.supplement(row,sourceLocation(source),sourceCep(source));
   }
 
   function sourceLocation(row) {
@@ -2226,6 +2240,7 @@
   }
 
   function value(row, type) {
+    if(type==='cep')return cepOf(row)||'Sem CEP';
     if (type === 'city' || type === 'bairro' || type === 'district') return locationOf(row)[type];
     if (type === 'driver') return driverInfo(row).name;
     if (type === 'driverId') return driverInfo(row).id || 'Sem ID';
@@ -2309,6 +2324,7 @@
     const loc = locationOf(row);
     if (mode === 'missing') return !loc.neighborhood;
     if (mode === 'spx') return !!loc.spx;
+    if (mode === 'tracking') return !!loc.tracking;
     if (mode === 'estimate') return loc.estimate;
     return mode === 'review' ? loc.review : loc.origin === mode;
   }
@@ -4168,6 +4184,7 @@
 
   function renderAll() {
     rebuildPackages();
+    LhGeo.loadTracking();
     conference.rebuild(state.importId ? importEpochFromId(state.importId) : 0);
     const stats = summarize();
     renderColumnReview();

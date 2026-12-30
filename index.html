@@ -412,6 +412,7 @@
       <section class="view" id="lh-table">
         <div class="geo-strip">
           <span id="geoState" role="status">Base de CEPs</span>
+          <span id="trackingState" role="status"></span>
           <button id="geoConnect" class="mini-button" hidden>Conectar Expectativa</button>
           <button id="geoRefresh" class="mini-button" title="Atualizar referências geográficas" aria-label="Atualizar referências geográficas"><i data-lucide="refresh-cw"></i></button>
           <span id="geoCoverage"></span>
@@ -420,6 +421,7 @@
           <div class="filter-field"><label for="lhGeoMode">Referência</label>
             <select id="lhGeoMode"><option value="">Todas</option><option value="review">Para revisar</option>
               <option value="spx">Coleta SPX</option>
+              <option value="tracking">Rastreio Cidades</option>
               <option value="estimate">Bairro estimado</option><option value="missing">Sem bairro</option><option>80 m</option><option>160 m</option><option>CEP</option><option>CEP manual</option><option>Planilha</option>
             </select>
           </div>
@@ -774,7 +776,7 @@
         <button class="mini-button" id="geoSubmit" type="submit">Conectar</button></div>
     </form>
   </dialog>
-  <script src="lh-geo.js?v=spx1"></script>
-  <script src="app.js?v=spx1"></script>
+  <script src="lh-geo.js?v=br1"></script>
+  <script src="app.js?v=br1"></script>
 </body>
 </html>

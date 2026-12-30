@@ -243,6 +243,14 @@
   let reader, temporary, user, active, version=0, last=0, pending, changed;
   const blank=()=>({coarse:{},fine:new Map(),conflicts:new Set()});
   let model=blank(), memo=new WeakMap();
+  const snapshotId='torre-controle-txf-latest';
+  const mapFields='day:payload->>trackingMapDay,stamp:payload->>importedAt,registry:payload->trackingLocationRegistry';
+  const cepFields='stamp:payload->>importedAt,rows:payload->rows';
+  function permittedSnapshot(url) {
+    const q=url.searchParams;
+    return url.pathname==='/rest/v1/dashboard_state' && q.get('id')==='eq.'+snapshotId &&
+      [mapFields,cepFields].includes(q.get('select')) && [...q.keys()].length===2;
+  }
   function client(persistent) {
     return window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{
       auth:{persistSession:persistent,autoRefreshToken:false,detectSessionInUrl:false,
@@ -250,7 +258,8 @@
       global:{fetch:(input,options={})=>{
         const url=new URL(input.url||input);
         if(url.origin!==SUPABASE_URL || !(url.pathname.startsWith('/auth/v1/') ||
-          ((options.method||'GET')==='GET' && /^\/rest\/v1\/dashboard_geo_references(_80)?$/.test(url.pathname)))) {
+          ((options.method||input.method||'GET')==='GET' &&
+          (/^\/rest\/v1\/dashboard_geo_references(_80)?$/.test(url.pathname)||permittedSnapshot(url))))) {
           throw Error('Operação geográfica não permitida');
         }
         return fetch(input,options);
@@ -500,6 +509,7 @@
     return data;
   }
   function reset() {
+    clearTracking();
     version++;active?.abort();pending=null;user=null;temporary=null;last=0;
     memo=new WeakMap();model=blank();
     el('geoForm').reset();el('geoDialog').close();el('geoRefresh').disabled=false;
@@ -535,6 +545,7 @@
           return;
         }
         if(!auth.data.session.access_token) return disconnect();
+        loadTracking(force);
         const [coarse,fine]=await Promise.all(['dashboard_geo_references','dashboard_geo_references_80']
           .map(table=>layer(db,table,controller.signal)));
         if(version!==id)return;
@@ -546,7 +557,10 @@
         changed();
       } catch(e) {
         controller.abort();
-        if(id===version && e.denied) return disconnect();
+        if(id===version && e.denied) {
+          status('Áreas da Expectativa indisponíveis',true);
+          return;
+        }
         if(id===version)status(last?'Atualização pendente · Última leitura mantida':'Sem acesso à base da Expectativa · Somente CEP',true);
       } finally {
         clearTimeout(timer);
@@ -555,7 +569,144 @@
     })();
     return pending;
   }
-  function start(owner,onChange){
+  // Keep the read-through supplement in this authenticated tab only.
+  let trackingContext,request,loaded,extra=new Map();
+  const trackingStatus=text=>{el('trackingState').textContent=text;};
+  function clearTracking(){
+    request?.abort();request=null;loaded=null;extra=new Map();
+    trackingStatus('');
+  }
+  const brKey=v=>String(v||'').toUpperCase().replace(/\s+/g,'');
+  const validCep=v=>{
+    const digits=String(v||'').trim().replace(/[-.\s]/g,'');
+    return /^\d{8}$/.test(digits)&&digits!=='00000000'?digits:'';
+  };
+  const cleanField=v=>typeof v==='string'&&v.length<=100&&norm(v)&&
+    !/^(SEM (CIDADE|BAIRRO|DISTRITO|MUNICIPIO)|NAO INFORMADO|NULL|N A|0)$/.test(norm(v))?v.trim():'';
+  function indexLocations(registry,rows,keys) {
+    const indexed=new Map();
+    function add(key,item,fromMap){
+      key=brKey(key);
+      if(!keys.has(key)||!item)return;
+      const entry=indexed.get(key)||{};
+      const city=cleanField(item.city)||cleanField(item.buyer_address_city_name)||cleanField(item.municipio);
+      const district=cleanField(item.district)||cleanField(item.distrito);
+      const bairro=cleanField(item.bairro)||cleanField(item.neighborhood);
+      const loc=separate(city,bairro);
+      // The district parser normalizes accents. Recover the original neighborhood spelling.
+      const original=bairro.split(/\s*[,;/|]\s*|\s+-\s+/).find(s=>norm(s)===norm(loc.bairro));
+      const values=fromMap?{city:loc.city,district:district||loc.district,neighborhood:original||loc.bairro,cep:validCep(item.cep)}:{cep:validCep(item.cep)};
+      for(const [field,value] of Object.entries(values)){
+        if(!value)continue;
+        if(entry[field]&&norm(entry[field])!==norm(value)){
+          if(field==='cep')entry.cepConflict=true;
+          else entry.conflict=true;
+        }else entry[field]=value;
+      }
+      indexed.set(key,entry);
+    }
+    for(const [key,item] of Object.entries(registry||{}))add(key,item,true);
+    for(const row of rows||[])add(row.tracking,row,false);
+    for(const item of indexed.values())if(item.cepConflict)delete item.cep;
+    return indexed;
+  }
+  function combine(base,cep,item) {
+    if(!item)return base;
+    const city=cleanField(base.city),district=cleanField(base.district),bairro=cleanField(base.neighborhood);
+    if(city&&district&&bairro&&validCep(cep))return base;
+    const mismatch=(a,b)=>a&&b&&norm(a)!==norm(b);
+    const mapped=window.TXF_CEP_MAP[item.cep];
+    const postal=separate(mapped?.cidade,sharedCeps.has(item.cep)?'':mapped?.bairro);
+    if(item.conflict||mismatch(city,item.city)||mismatch(district,item.district)||
+       mismatch(validCep(cep),item.cep)||mismatch(city||item.city,postal.city)||
+       mismatch(district||item.district,postal.district)||
+       (mismatch(bairro,item.neighborhood)&&!base.estimate))return {...base,review:true,trackingConflict:true};
+    const next={...base};
+    const additions=[];
+    if(!city&&(item.city||postal.city)){next.city=item.city||postal.city;additions.push('cidade');}
+    if(!district&&(item.district||postal.district)){next.district=item.district||postal.district;additions.push('distrito');}
+    if(!bairro&&(item.neighborhood||postal.bairro)){
+      next.neighborhood=formatName(item.neighborhood||postal.bairro,next.city);
+      if(next.neighborhood)additions.push('bairro');
+    }
+    if(!validCep(cep)&&item.cep){next.trackingCep=item.cep;additions.push('CEP');}
+    if(item.cepConflict&&!validCep(cep))next.trackingConflict=true;
+    if(!additions.length)return next.trackingConflict?{...next,review:true}:base;
+    next.bairro=[next.district,next.neighborhood].filter(Boolean).join(' / ')||'Sem bairro';
+    next.origin=(base.origin==='Sem referência'?'':base.origin+' · ')+'Rastreio Cidades: '+additions.join(', ');
+    next.tracking=true;
+    next.review=!!(next.trackingConflict||base.estimate||!cleanField(next.city)||!next.neighborhood||/Revisar|Conferir|Fora da região/.test(base.origin));
+    return next;
+  }
+  function supplement(row,base,cep) {
+    const hit=extra.get(row);
+    if(!hit)return base;
+    if(hit.base!==base||hit.cep!==cep){
+      hit.base=base;hit.cep=cep;hit.result=combine(base,cep,hit.item);
+    }
+    return hit.result;
+  }
+  const dayOf=stamp=>Number.isFinite(Date.parse(stamp))?
+    new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(stamp)):'';
+  async function loadTracking(force=false){
+    if(!user||!trackingContext)return;
+    if(!force&&loaded===trackingContext(true))return;
+    const ctx=trackingContext();
+    if(!ctx.day||!ctx.source.length){clearTracking();return;}
+    if(loaded!==ctx.source)clearTracking();
+    if(!force&&loaded===ctx.source)return;
+    const keys=new Set(ctx.entries.map(e=>e.key));
+    if(!keys.size){clearTracking();loaded=ctx.source;trackingStatus('Rastreio · Sem lacunas');return;}
+    request?.abort();
+    const ctrl=request=new AbortController();
+    loaded=ctx.source;
+    const current=()=>request===ctrl && trackingContext(true)===ctx.source;
+    const timer=setTimeout(()=>ctrl.abort(),25000);
+    trackingStatus('Rastreio · Consultando BRs…');
+    try{
+      const db=temporary||(reader ||= sharedReader());
+      const auth=await db.auth.getSession();
+      if(!current())return;
+      if(!auth.data?.session?.access_token)throw Error('Conecte a Expectativa');
+      async function read(fields){
+        const {data,error}=await db.from('dashboard_state').select(fields).eq('id',snapshotId)
+          .abortSignal(ctrl.signal).maybeSingle();
+        if(error||!data)throw Error('Leitura indisponível');
+        return data;
+      }
+      const data=await read(mapFields);
+      if(!current())return;
+      if(dayOf(data.stamp)!==ctx.day||(data.day&&data.day!==ctx.day))throw Error('Dia diferente da LH');
+      let rows=[],partial=false;
+      if(ctx.entries.some(e=>!validCep(e.cep))){
+        try{
+          const res=await read(cepFields);
+          if(res.stamp!==data.stamp||!Array.isArray(res.rows))throw Error();
+          rows=res.rows;
+        }catch{partial=true;}
+      }
+      if(!current())return;
+      const byKey=indexLocations(data.registry,rows,keys);
+      const next=new Map();
+      let count=0,conflicts=0;
+      for(const e of ctx.entries){
+        const item=byKey.get(e.key);
+        if(!item)continue;
+        const result=combine(e.base,e.cep,item);
+        if(result.tracking)count++;
+        if(result.trackingConflict)conflicts++;
+        next.set(e.row,{item});
+      }
+      extra=next;
+      trackingStatus('Rastreio · '+count+' BRs complementadas'+(conflicts?' · '+conflicts+' divergentes':'')+
+        (partial?' · CEP indisponível':''));
+      changed();
+    }catch(err){
+      if(current())trackingStatus('Rastreio · '+err.message+(extra.size?' · Última leitura mantida':''));
+    }finally{clearTimeout(timer);}
+  }
+  function start(owner,onChange,context){
+    trackingContext=context;
     if(user!==owner)reset();
     user=owner;changed=onChange;
     refresh();
@@ -579,5 +730,5 @@
     } catch {el('geoError').textContent='Não foi possível entrar na Expectativa.';}
     finally{btn.disabled=false;el('geoPass').value='';}
   };
-  window.LhGeo={start,reset,locate,refresh,point,invalidate(){memo=new WeakMap();}};
+  window.LhGeo={start,reset,locate,refresh,point,loadTracking,supplement,invalidate(){memo=new WeakMap();}};
 })();
