@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DASHBOARD LH TXF</title>
-  <link rel="stylesheet" href="styles.css?v=hub-atr1">
+  <link rel="stylesheet" href="styles.css?v=spx1">
 </head>
 <body class="offline-mode auth-checking auth-locked">
   <section class="auth-screen" id="authScreen" aria-label="Login do dashboard">
@@ -116,6 +116,10 @@
           <button class="icon-button hidden" id="logoutBtn" title="Sair" aria-label="Sair">
             <i data-lucide="log-out"></i>
           </button>
+          <button class="import-button" id="spxButton" type="button" title="Coleta SPX em CSV ou Excel">
+            <i data-lucide="map-pin"></i>Importar geolocalização SPX
+          </button>
+          <input hidden id="spxFile" type="file" accept=".csv,.xlsx,.xls">
           <label class="import-button" id="dropZone">
             <i data-lucide="file-up"></i>
             <span>Importar LH do dia</span>
@@ -125,6 +129,10 @@
       </header>
 
       <div class="cloud-status" id="cloudStatus">Offline: aguardando LH do dia</div>
+      <div class="geo-strip" id="spxReport" hidden>
+        <span id="spxResult" role="status"></span>
+        <button class="mini-button" id="spxClose" aria-label="Fechar resultado SPX"><i data-lucide="x"></i></button>
+      </div>
 
       <section class="notice" id="emptyState">
         <div>
@@ -411,6 +419,7 @@
         <section class="filter-bar lh-filter-bar">
           <div class="filter-field"><label for="lhGeoMode">Referência</label>
             <select id="lhGeoMode"><option value="">Todas</option><option value="review">Para revisar</option>
+              <option value="spx">Coleta SPX</option>
               <option value="estimate">Bairro estimado</option><option value="missing">Sem bairro</option><option>80 m</option><option>160 m</option><option>CEP</option><option>CEP manual</option><option>Planilha</option>
             </select>
           </div>
@@ -592,7 +601,7 @@
           <section class="panel">
             <div class="panel-head">
               <h3>⚠️ Adicionar avaria</h3>
-              <span class="muted">Mantém o status da LH</span>
+              <span class="muted">Received com avaria fica fora da fila</span>
             </div>
             <form class="damage-form" id="damageForm">
               <label>
@@ -625,7 +634,7 @@
               <button class="text-button" data-filter="Hub_Received">Abrir Received</button>
             </div>
             <div class="damage-stats" id="damageStats"></div>
-            <div class="table-wrap"><table><thead><tr><th>BR</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Status</th><th>Tratativa</th><th></th></tr></thead><tbody id="damageTable"></tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>BR</th><th>CEP</th><th>Cidade</th><th>Bairro</th><th>Status de origem</th><th>Tratativa</th><th></th></tr></thead><tbody id="damageTable"></tbody></table></div>
           </section>
         </div>
       </section>
@@ -765,7 +774,7 @@
         <button class="mini-button" id="geoSubmit" type="submit">Conectar</button></div>
     </form>
   </dialog>
-  <script src="lh-geo.js?v=revisao17"></script>
-  <script src="app.js?v=gestor-hold1"></script>
+  <script src="lh-geo.js?v=spx1"></script>
+  <script src="app.js?v=spx1"></script>
 </body>
 </html>

@@ -1,0 +1,5 @@
+Fonte: IBGE, Censo Demográfico 2022, Bahia.
+Distritos: https://geoftp.ibge.gov.br/organizacao_do_territorio/malhas_territoriais/malhas_de_setores_censitarios__divisoes_intramunicipais/censo_2022/distritos/shp/UF/BA_distritos_CD2022.zip
+CNEFE: https://ftp.ibge.gov.br/Cadastro_Nacional_de_Enderecos_para_Fins_Estatisticos/Censo_Demografico_2022/Arquivos_CNEFE/CSV/Municipio/29_BA/
+Recorte: Alcobaça, Caravelas, Ibirapuã, Itamaraju, Itanhém, Jucuruçu, Lajedão, Medeiros Neto, Mucuri, Nova Viçosa, Prado, Teixeira de Freitas e Vereda.
+Adaptação: polígonos distritais e pontos de localidade do CNEFE, sem números de imóveis ou logradouros. A estimativa por proximidade é do dashboard, não uma classificação oficial de bairros pelo IBGE.

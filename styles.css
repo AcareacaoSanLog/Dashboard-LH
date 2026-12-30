@@ -485,6 +485,11 @@ body.offline-mode .nav-button:is([data-view="avulsos"],[data-view="bipagem"]) { 
 }
 
 .import-button input { display: none; }
+#spxButton { background:#073b43; color:#8ff6eb; border-color:#168579; box-shadow:none; }
+#spxButton:hover { background:#09545a; }
+#spxButton:disabled { opacity:.55; cursor:wait; }
+#spxReport[hidden], #spxFile[hidden] { display:none; }
+#spxReport { color:#9eeae5; margin-bottom:12px; justify-content:space-between; }
 
 .user-pill {
   min-height: 42px;

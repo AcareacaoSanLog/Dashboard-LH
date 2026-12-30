@@ -1061,6 +1061,7 @@
         geoVersion: 1,
         geo160: loc.geo160,
         geo80: loc.geo80,
+        spxGeo: row.spxGeo,
         driverId: value(row, 'driverId'),
         driver: value(row, 'driver'),
         __file: row.__file || '',
@@ -1286,6 +1287,22 @@
   function mergeProtectedDataFromPayload(payload, options = {}) {
     if (!payload) return false;
     const cloudRows = Array.isArray(payload.rows) ? payload.rows : [];
+    if(payload.importId && payload.importId===state.importId) {
+      const remoteGeo=new Map();
+      for(const row of cloudRows) {
+        const key=trackingKey(row.tracking);
+        if(row.spxGeo?.at>(remoteGeo.get(key)?.at||0))remoteGeo.set(key,row.spxGeo);
+      }
+      let changed=false;
+      for(const row of state.sourceRows) {
+        const remote=remoteGeo.get(packageKey(row));
+        if(remote?.at>(row.spxGeo?.at||0)) {
+          row.spxGeo=remote;
+          changed=true;
+        }
+      }
+      if(changed) { LhGeo.invalidate();renderAll(); }
+    }
     const remoteTreatments = mergeTreatmentRegistries(
       buildTreatmentRegistryFromRows(cloudRows),
       payload.treatmentRegistry || {}
@@ -1319,6 +1336,7 @@
   }
 
   function applyCloudRows(payload) {
+    document.getElementById('spxReport').hidden=true;
     const rows = Array.isArray(payload?.rows) ? payload.rows : [];
     state.sourceRows = rows;
     state.headers = ['tracking', 'status', 'cep', 'city', 'bairro', 'driverId', 'driver'];
@@ -1775,8 +1793,8 @@
     if (type === 'driver') {
       const nameColumn = normalized.find(item => /driver\s*name|nome.*motorista|motorista.*nome/.test(item.low));
       if (nameColumn) return nameColumn.key;
-      const generic = normalized.find(item => item.low.includes('driver') && !item.low.includes('id'));
-      if (generic) return generic.key;
+      const generic = normalized.find(item => item.low.includes('driver') && !/id|phone|contract|telefone/.test(item.low));
+      return generic?.key || '';
     }
     if (type === 'driverId') {
       const idColumn = normalized.find(item => item.low.includes('driver') && item.low.includes('id'));
@@ -2153,7 +2171,7 @@
 
   function driverIdOf(row) {
     const explicit = driverIdKey(raw(row, 'driverId'));
-    if (explicit) return explicit;
+    if (explicit && explicit !== '0') return explicit;
     const driverRaw = raw(row, 'driver');
     const asId = driverIdKey(driverRaw);
     return driverRecordById(asId) ? asId : '';
@@ -2221,7 +2239,8 @@
     return raw(row, type) || fallbacks[type] || '';
   }
 
-  function statusOf(row) {
+  // Choose the winning LH row before assigning its operational queue.
+  function baseStatusOf(row) {
     if (row.__file === 'Avaria manual') return 'Sem status na LH';
     const override = row.__txfStatusOverride;
     const rawStatus = override && !isReceived(override) ? override : value(row, 'status');
@@ -2231,6 +2250,15 @@
     return normalized;
   }
   const statusCache = new Map();
+
+  function statusOf(row) {
+    const status = baseStatusOf(row);
+    return isDamageRow(row) && isReceived(status) ? 'Avaria' : status;
+  }
+
+  function availableForRoute(row) {
+    return !(isDamageRow(row) && isReceived(baseStatusOf(row)));
+  }
 
   function groupKey(parts) {
     return parts.map(part => clean(part).replaceAll('|', '/')).join('|');
@@ -2280,6 +2308,7 @@
     if (!mode) return true;
     const loc = locationOf(row);
     if (mode === 'missing') return !loc.neighborhood;
+    if (mode === 'spx') return !!loc.spx;
     if (mode === 'estimate') return loc.estimate;
     return mode === 'review' ? loc.review : loc.origin === mode;
   }
@@ -2287,7 +2316,7 @@
 
   function filteredRows(filter) {
     if (filter?.routePlace) return state.rows.filter(row =>
-      lhPlace(row) === filter.routePlace && lhNeighborhood(row) === filter.bairro);
+      availableForRoute(row) && lhPlace(row) === filter.routePlace && lhNeighborhood(row) === filter.bairro);
     if (filter?.fromLh) return filteredLhRows(filter.fromHub ? state.hub : state.lhTable).filter(row => rowMatches(row, filter));
     return state.rows.filter(row => globalFilterMatches(row) && rowMatches(row, filter));
   }
@@ -2734,7 +2763,7 @@
         selected.set(key, row);
         continue;
       }
-      const replace = (packageStage.get(statusOf(row)) || 0) >= (packageStage.get(statusOf(previous)) || 0);
+      const replace = (packageStage.get(baseStatusOf(row)) || 0) >= (packageStage.get(baseStatusOf(previous)) || 0);
       const winner = replace ? row : previous;
       const priorGeo = geoSources.get(previous) || previous;
       const location = replace ? preferLocation(row, priorGeo) : preferLocation(priorGeo, row);
@@ -3853,8 +3882,7 @@
   }
 
   function saveDamageChanges() {
-    renderDamageView();
-    renderKpis(summarize());
+    renderAll();
     setCloudStatus(`${cloudPrefix()}: alterações pendentes de salvamento.`, 'warn');
     scheduleCloudSave(500);
   }
@@ -3905,21 +3933,19 @@
       if (trackingKey(value(item, 'tracking')) !== key) return;
       delete item.__txfDamage;
       delete item.__txfDamageCreatedAt;
-      if (item.__txfTratativa === 'Avaria registrada') delete item.__txfTratativa;
     });
     state.sourceRows = state.sourceRows.filter(item => !(trackingKey(value(item, 'tracking')) === key && item.__file === 'Avaria manual'));
-    if (row.__file === 'Avaria manual') renderAll();
     saveDamageChanges();
   }
 
   function renderDamageView() {
     const rows = damageRows();
-    const receivedDamage = rows.filter(row => isReceived(statusOf(row))).length;
+    const receivedDamage = rows.filter(row => isReceived(baseStatusOf(row))).length;
     const byCity = new Map();
     rows.forEach(row => bump(byCity, value(row, 'city')));
     const topCity = Array.from(byCity.entries()).sort((a, b) => b[1] - a[1])[0];
     els.damageStats.innerHTML = `
-      <span><b>${number(receivedDamage)}</b><small>Avarias em Received</small></span>
+      <span><b>${number(receivedDamage)}</b><small>Fora da fila Received</small></span>
       <span><b>${topCity ? html(topCity[0]) : '-'}</b><small>Top cidade</small></span>
       <span><b>${number(rows.filter(row => !cepEntry(cepOf(row))).length)}</b><small>CEPs sem mapa</small></span>
     `;
@@ -3929,7 +3955,7 @@
         <td>${html(cepOf(row))}</td>
         <td>${html(value(row, 'city'))}</td>
         <td>${html(value(row, 'bairro'))}</td>
-        <td>${statusPill(displayStatusOf(row))}</td>
+        <td>${statusPill(baseStatusOf(row))}</td>
         <td class="cf-note">${conference.treatmentHtml(brOf(row), latestTreatmentOf(row))}</td>
         <td><button class="mini-button danger" data-remove-damage="${html(row.__txfRowId)}">Remover</button></td>
       </tr>
@@ -4031,7 +4057,7 @@
   }
 
   function renderRouteCalculator() {
-    const rows = state.rows;
+    const rows = state.rows.filter(availableForRoute);
     const cityGroups = groupedRouteStats(rows, lhPlace);
     const selectedCities = selectedRouteCities(cityGroups);
     const selectedSet = new Set(selectedCities);
@@ -4117,7 +4143,7 @@
   function copyRouteSummary() {
     const selectedSet = new Set(state.routeCities || []);
     const city = state.routeCities.length ? state.routeCities.join(', ') : 'Sem localidade selecionada';
-    const rows = state.rows.filter(row => selectedSet.has(lhPlace(row)));
+    const rows = state.rows.filter(row => availableForRoute(row) && selectedSet.has(lhPlace(row)));
     const stats = routeStatsFor(rows);
     const bairros = bairroRouteGroups(rows).slice(0, 20);
     const text = [
@@ -4361,6 +4387,53 @@
     return { files: preparedFiles, names: importNames };
   }
 
+  function exportDay(names, epoch) {
+    const days = new Set(names.map(name => name.match(/\d{4}-\d{2}-\d{2}/)?.[0]).filter(Boolean));
+    if (days.size > 1) return '';
+    return [...days][0] || new Intl.DateTimeFormat('sv-SE', {timeZone:'America/Sao_Paulo'}).format(epoch);
+  }
+
+  function completeImport(rows, columns, names) {
+    if (!state.rows.length || !columns.tracking) return;
+    const day = exportDay(names, Date.now());
+    if (!day || day !== exportDay(state.importFiles, importEpochFromId(state.importId))) return;
+    const previous = new Map(state.rows.map(row => [packageKey(row), row]));
+    for (const row of rows) {
+      const get = field => clean(row[columns[field]] || row[field] || '');
+      const put = (field, value) => { if (value) row[columns[field] || field] = value; };
+      const br = trackingKey(get('tracking'));
+      const old = previous.get(br);
+      if (!old || !/^BR[A-Z0-9]+$/.test(br)) continue;
+      const prior = geoSources.get(old) || old;
+      const cep = normalizeCepDigits(get('cep'));
+      const oldCep = sourceCep(prior);
+      const missingCep = !cep || cep === '00000000';
+      if (missingCep && oldCep) put('cep',oldCep);
+      const currentCep=missingCep ? oldCep : cep;
+      if ((!oldCep || currentCep === oldCep) && !LhGeo.point(row,currentCep)) {
+        if (currentCep === oldCep && !get('city') && !get('bairro')) {
+          put('city',raw(prior,'city'));
+          put('bairro',raw(prior,'bairro'));
+        }
+        // Persist only area identifiers, never the previous customer's coordinates.
+        const loc = sourceLocation(prior);
+        if (loc.geo160) {
+          row.geo160 = currentCep + loc.geo160.slice(loc.geo160.indexOf(':'));
+          row.geo80 = loc.geo80;
+          if(prior.spxGeo) row.spxGeo=prior.spxGeo;
+        }
+      }
+      const id = driverIdKey(get('driverId'));
+      const name = get('driver');
+      const hasId = id && id !== '0';
+      const hasName = name && !/^(sem driver|sem motorista|0|-|n\/a)$/i.test(name);
+      const oldId = driverIdOf(old);
+      const oldName = raw(old,'driver');
+      if (!hasName && oldName && (!hasId || id === oldId)) put('driver',oldName);
+      if (!hasId && oldId && (!hasName || normalizeTextKey(name) === normalizeTextKey(oldName))) put('driverId',oldId);
+    }
+  }
+
   const debouncedGlobalSearch = debounce(() => renderSearch(), 160);
   const debouncedModalSearch = debounce(() => renderModalRows(), 160);
   const debouncedDamagePreview = debounce(() => updateDamagePreview(), 140);
@@ -4368,6 +4441,7 @@
   function setImportBusy(isBusy, message = '') {
     importInProgress = isBusy;
     if (els.fileInput) els.fileInput.disabled = isBusy;
+    document.getElementById('spxButton').disabled=isBusy;
     if (els.dropZone) {
       els.dropZone.classList.toggle('importing', isBusy);
       if (message) els.dropZone.setAttribute('title', message);
@@ -4483,6 +4557,64 @@
     return allRows;
   }
 
+  async function importSpx(file) {
+    if (!file || importInProgress) return;
+    const report=document.getElementById('spxReport');
+    const show=message=>{
+      document.getElementById('spxResult').textContent=message;
+      report.hidden=false;
+    };
+    if(!state.rows.length) return show('Importe a LH do dia antes da coleta SPX.');
+    const day=exportDay(state.importFiles,importEpochFromId(state.importId));
+    const date=file.name.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    if(date && day && date!==day) return show('Data da coleta diferente da LH aberta. Nenhuma alteração.');
+    const source=state.sourceRows,session=saveSession;
+    let worker,timer;
+    setImportBusy(true);
+    show('Cruzando a coleta SPX com a LH e as referências do IBGE…');
+    try {
+      const bytes=await file.arrayBuffer();
+      worker=new Worker('spx-worker.js?v=1');
+      const data=await new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(Error('Tempo de processamento excedido.')),90000);
+        worker.onerror=()=>reject(Error('Não foi possível carregar o processamento SPX.'));
+        worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+        worker.postMessage({file:bytes,keys:state.rows.map(packageKey)},[bytes]);
+      });
+      if(session!==saveSession || source!==state.sourceRows) return;
+      const matched=new Map(data.matches),updated=new Set();
+      for(const row of source) {
+        const key=packageKey(row),spx=matched.get(key);
+        if(!spx)continue;
+        if(Object.keys(spx).every(field=>row.spxGeo?.[field]===spx[field]))continue;
+        row.spxGeo={...spx,at:Date.now()};
+        updated.add(key);
+      }
+      if(updated.size) {
+        LhGeo.invalidate();
+        renderAll();
+        scheduleCloudSave(400);
+      }
+      const locations=state.rows.filter(r=>matched.has(packageKey(r))).map(locationOf);
+      const details=[
+        number(matched.size)+' BRs na LH',number(updated.size)+' atualizadas',
+        number(locations.filter(l=>l.neighborhood).length)+' com bairro',
+        number(locations.filter(l=>l.estimate).length)+' estimados',
+        number(data.absent)+' fora da LH'
+      ];
+      if(data.unmapped)details.push(data.unmapped+' fora da cobertura');
+      if(data.invalid)details.push(data.invalid+' linhas inválidas');
+      if(data.conflicts)details.push(data.conflicts+' BRs com coordenadas conflitantes');
+      show('SPX · '+details.join(' · '));
+    } catch(e) {
+      if(session===saveSession)show('Coleta SPX: '+e.message);
+    } finally {
+      clearTimeout(timer);
+      worker?.terminate();
+      setImportBusy(false);
+    }
+  }
+
   async function handleFiles(files) {
     LhGeo.refresh();
     if (!files || !files.length) return;
@@ -4535,6 +4667,12 @@
       setCloudStatus(`Importação: ${number(allRows.length)} linhas lidas. Montando dashboard...`, 'warn');
       await nextFrame();
 
+      const detected=detectColumns(allRows);
+      if(!detected.status && Object.keys(allRows[0]).some(k=>/^latitude$/i.test(k.trim()))) {
+        throw Error('Use Importar geolocalização SPX para uma coleta sem status.');
+      }
+      completeImport(allRows, detected, prepared.names);
+      document.getElementById('spxReport').hidden=true;
       state.sourceRows = allRows;
       state.importId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       state.importFiles = prepared.names;
@@ -5159,6 +5297,10 @@
     });
 
     els.fileInput.addEventListener('change', event => handleFiles(event.target.files));
+    const spxFile=document.getElementById('spxFile');
+    document.getElementById('spxButton').onclick=()=>spxFile.click();
+    spxFile.onchange=()=>{importSpx(spxFile.files[0]);spxFile.value='';};
+    document.getElementById('spxClose').onclick=()=>document.getElementById('spxReport').hidden=true;
     els.damageTracking.addEventListener('input', debouncedDamagePreview);
     els.damageForm.addEventListener('submit', event => {
       event.preventDefault();
@@ -5166,11 +5308,11 @@
     });
     els.manualCepForm?.addEventListener('submit', addManualCepEntry);
     els.routeDefaultBtn.addEventListener('click', () => {
-      const cityGroups = groupedRouteStats(state.rows, lhPlace);
+      const cityGroups = groupedRouteStats(state.rows.filter(availableForRoute), lhPlace);
       setRouteCities(routeCityDefaults(cityGroups));
     });
     els.routeAllBtn.addEventListener('click', () => {
-      const cityGroups = groupedRouteStats(state.rows, lhPlace);
+      const cityGroups = groupedRouteStats(state.rows.filter(availableForRoute), lhPlace);
       setRouteCities(cityGroups.map(group => group.name));
     });
     els.routeClearBtn.addEventListener('click', () => setRouteCities([]));

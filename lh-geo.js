@@ -80,10 +80,10 @@
       bairro:ref?.[2]?.[0] || (same?postal.bairro:'')};
   }
   function areaCode(cell,cep) {
-    if(typeof cell!=='string' || !/^(?:\d{8})?:-\d{5}:-\d{5}$/.test(cell)) return undefined;
+    if(typeof cell!=='string' || !/^(?:\d{8})?:-?\d{1,5}:-?\d{1,6}$/.test(cell)) return undefined;
     const [prefix,y,x]=cell.split(':');
-    if(prefix!==cep || +y<Math.floor(-19*111195/160) || +y>Math.floor(-16*111195/160) ||
-        +x<Math.floor(-41.5*106000/160) || +x>Math.floor(-38*106000/160)) return undefined;
+    if(prefix!==cep || +y<Math.floor(-90*111195/160) || +y>Math.floor(90*111195/160) ||
+        +x<Math.floor(-180*106000/160) || +x>Math.floor(180*106000/160)) return undefined;
     return cell;
   }
   // Compare aliases only in the model. Keep the imported and synced labels intact.
@@ -116,10 +116,10 @@
     }
     return null;
   }
-  function ledger(shared) {
+  function ledger() {
     const entries=new Map();
     function add({area,municipio,distrito,bairro,evidencia}) {
-      if (!shared.has(area.slice(0,8)) || (!distrito && !bairro)) return;
+      if (!distrito && !bairro) return;
       const key=JSON.stringify([area,municipio,distrito,bairro]);
       let e=entries.get(key);
       if (!e) {
@@ -257,15 +257,19 @@
       }}
     });
   }
-  function point(row,cep) {
-    if(!sharedCeps.has(cep)) return;
-    if(row.geo160) {
+  function coordinate(value) {
+    const text=String(value??'').trim().replace(',','.');
+    return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN;
+  }
+  function point(row,cep='') {
+    if(row.spxGeo && areaCode(cep+row.spxGeo.cell,cep))
+      return {cell:cep+row.spxGeo.cell,q:quadrant(row.spxGeo.q)};
+    const lat=coordinate(row.Latitude??row.latitude);
+    const lng=coordinate(row.Longitude??row.longitude);
+    if(!(Math.abs(lat)<=90 && Math.abs(lng)<=180 && (lat!==0 || lng!==0))){
       const cell=areaCode(row.geo160,cep);
-      if(cell)return {cell,q:quadrant(row.geo80)};
+      return cell ? {cell,q:quadrant(row.geo80)} : undefined;
     }
-    const lat=Number(String(row.Latitude??row.latitude??'').replace(',','.'));
-    const lng=Number(String(row.Longitude??row.longitude??'').replace(',','.'));
-    if(!(lat>=-19 && lat<=-16 && lng>=-41.5 && lng<=-38))return;
     return {cell:[cep,Math.floor(lat*111195/160),Math.floor(lng*106000/160)].join(':'),
       q:(Math.floor(lat*111195/80)&1)*2+(Math.floor(lng*106000/80)&1)};
   }
@@ -373,13 +377,26 @@
       return {city:postal.cidade,district:'',neighborhood:postal.bairro,origin:'CEP estimado',estimate:true};
     }
   }
+  const postalAdditions={
+    45989443:'Nanuque',45987144:'Recanto do Lago',45985345:'Santa Rita',45988570:'Caminho do Mar',
+    45992614:'Eixo Sul',45987440:'Colina Verde',45987634:'Colina Verde',45986056:'Estância Biquine',
+    45990133:'Bela Vista',45992258:'Kaikan',45992435:'Liberdade II',45993120:'Tancredo Neves',
+    45986330:'Setor Bahia Sul',45992189:'São Lourenço',45985176:'Centro',45987584:'Colina Verde',
+    45989122:'Castelinho',45990430:'Vila Caraípe',45993307:'Alto do Tancredo'
+  };
   function locate(row,cep,city,label,manual) {
     const cached=memo.get(row);
     if(cached && cached.cep===cep && cached.city===city && cached.label===label && cached.manual===manual) return cached.result;
-    const postal=window.TXF_CEP_MAP[cep],shared=sharedCeps.has(cep),p=point(row,cep);
-    const coarse=model.coarse[p?.cell],fine=p && model.fine.get(p.cell+':'+p.q);
+    const mapped=window.TXF_CEP_MAP[cep],p=point(row,cep);
+    const postal=mapped && !mapped.bairro && postalAdditions[cep] ? {...mapped,bairro:postalAdditions[cep]} : mapped;
+    const shared=sharedCeps.has(cep)||cep==='45992258'||cep==='45988570';
+    // Store valid cells everywhere, but use the regional model only inside its coverage.
+    const [,y,x]=p?p.cell.split(':'):[];
+    const outside=p && (y<Math.floor(-19*111195/160)||y>Math.floor(-16*111195/160)||
+      x<Math.floor(-41.5*106000/160)||x>Math.floor(-38*106000/160));
+    const coarse=!outside && model.coarse[p?.cell],fine=p && !outside && model.fine.get(p.cell+':'+p.q);
     const byCep=predict(postal,shared),guess=predict(postal,shared,coarse,fine);
-    const postalDistrict=cep==='45965000'?'Nova Lídice':cep==='45972000'?'Ibirajá':'';
+    const postalDistrict=({45965000:'Nova Lídice',45972000:'Ibirajá',45958000:'São José do Prado',45905000:'Ponta de Areia'})[cep];
     if(postalDistrict){
       byCep.district=postalDistrict;
       if(!guess.district && norm(guess.city)===norm(byCep.city)) guess.district=postalDistrict;
@@ -427,6 +444,36 @@
       result.bairro=[result.district,result.neighborhood].filter(Boolean).join(' / ')||'Sem bairro';
       result.review=!!(result.review||result.estimate);
     }
+    const spx=row.spxGeo;
+    if(spx && p && spx.city && spx.district) {
+      const known=result.city && result.city!=='Sem cidade';
+      const different=known && norm(result.city)!==norm(spx.city);
+      const seat=norm(spx.city)===norm(spx.district);
+      if(different || (!seat && mismatch(result.district,spx.district))) {
+        result.review=true;
+        result.origin='Revisar SPX / '+result.origin;
+      } else {
+        if(!known)result.city=spx.city;
+        const inferred=spx.label && resolveLabel(spx.city,spx.label,false);
+        if(!result.district)result.district=seat ? (inferred?.city===spx.city && inferred.district || '') : spx.district;
+        // A CNEFE locality may share a name with a district in another municipality.
+        const localityInDistrict=!seat && norm(spx.label)!==norm(spx.district);
+        if(!result.neighborhood && inferred && (localityInDistrict || (!inferred.district && !inferred.review)) && !conflict) {
+          result.neighborhood=formatName(spx.label,spx.city);
+          result.estimate=true;
+          result.origin='SPX · Bairro estimado';
+        } else if(!known || result.origin==='Sem referência') {
+          result.origin='SPX · IBGE';
+        }
+        result.review=!!(conflict || result.estimate || !result.neighborhood || result.origin.startsWith('Conferir'));
+        result.bairro=[result.district,result.neighborhood].filter(Boolean).join(' / ')||'Sem bairro';
+      }
+      result.spx=true;
+    }
+    if(outside) {
+      result.review=true;
+      result.origin+=' · Fora da região';
+    }
     memo.set(row,{cep,city,label,manual,result});
     return result;
   }
@@ -435,7 +482,7 @@
     el('geoConnect').hidden=!login;
   }
   async function layer(db,table,signal) {
-    const data=ledger(sharedCeps);
+    const data=ledger();
     let cursor=0;
     for(;;){
       const {data:rows,error,status:code}=await db.from(table).select('id,area,municipio,distrito,bairro,evidencia')
@@ -532,5 +579,5 @@
     } catch {el('geoError').textContent='Não foi possível entrar na Expectativa.';}
     finally{btn.disabled=false;el('geoPass').value='';}
   };
-  window.LhGeo={start,reset,locate,refresh};
+  window.LhGeo={start,reset,locate,refresh,point,invalidate(){memo=new WeakMap();}};
 })();
